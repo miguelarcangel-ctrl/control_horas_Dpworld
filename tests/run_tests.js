@@ -1741,6 +1741,71 @@ async function newPage(browser, opts = {}) {
   await tv2.ctx.close();
   ok(tv.errors.length === 0, 'TV sin errores JS (' + tv.errors.join(' | ') + ')');
 
+  // 13) Registro de personal (link público) y candidatos
+  const rg = await newPage(browser, { viewport: { width: 390, height: 844 } });
+  await rg.page.goto(BASE + '?registro'); await rg.page.waitForTimeout(700);
+  ok(await rg.page.isVisible('#regApp') && await rg.page.isVisible('#rg_ced'), 'Registro: el link abre la pantalla de registro sin iniciar sesión');
+  await rg.page.evaluate(() => { const S0 = window.__SRV; S0.personal.push({ key: 'ctrl_horas_test', id: 'pVieja', nombre: 'Vieja Conocida', cedula: '8-111-222', puesto_def: 'operador', activo: true });
+    S0.marcas.push({ id: 900, key: 'ctrl_horas_test', persona_id: 'pVieja', nombre: 'Vieja Conocida', fecha: '2026-07-14', tipo: 'entrada', ts: '2026-07-14T13:00:00Z', anulado: false }); });
+  await rg.page.fill('#rg_ced', '8-912-1457'); await rg.page.click('text=Continuar'); await rg.page.waitForTimeout(300);
+  ok(await rg.page.isVisible('#rg_nombre'), 'Registro: cédula nueva pasa al paso 1 (datos)');
+  await rg.page.click('text=Siguiente'); ok(/nombre completo/i.test(await rg.page.textContent('#regApp .la-err')), 'Registro: no avanza sin nombre');
+  await rg.page.fill('#rg_nombre', 'María Fernanda Castillo'); await rg.page.fill('#rg_telefono', '6612-3478'); await rg.page.selectOption('#rg_zona', 'Colón · Sabanitas'); await rg.page.fill('#rg_emergencia', 'Rosa · 6688-2210');
+  await rg.page.click('text=Siguiente'); await rg.page.waitForTimeout(150);
+  ok(!(await rg.page.textContent('#regApp')).includes('transporte'), 'Registro: no pregunta por transporte');
+  await rg.page.click('text=Siguiente'); ok(/bodega/i.test(await rg.page.textContent('#regApp .la-err')), 'Registro: pide responder la experiencia en bodega');
+  await rg.page.evaluate(() => { rgSet('bodega', true); }); await rg.page.selectOption('#rg_bodegaTiempo', '1a3');
+  await rg.page.evaluate(() => { rgSet('temporal', false); rgToggle('previo', 'dpworld'); rgToggle('equipos', 'montacargas'); rgToggle('certs', 'licencia_montacargas'); });
+  await rg.page.click('text=Siguiente'); await rg.page.waitForTimeout(150);
+  await rg.page.evaluate(() => { ['lun', 'mar', 'sab'].forEach(d => rgToggle('dias', d)); });
+  await rg.page.click('text=Enviar registro'); await rg.page.waitForTimeout(200);
+  ok(/autorización/.test(await rg.page.textContent('#regApp .la-err')) && await rg.page.evaluate(() => !(window.__SRV.registros || []).length), 'Registro: sin marcar la autorización (Ley 81) no se envía');
+  await rg.page.check('#rg_cons'); await rg.page.click('text=Enviar registro'); await rg.page.waitForTimeout(300);
+  const rgSrv = await rg.page.evaluate(() => window.__SRV.registros || []);
+  ok(rgSrv.length === 1 && rgSrv[0].estado === 'nuevo' && rgSrv[0].datos.bodega === true && rgSrv[0].datos.bodegaTiempo === '1a3' && rgSrv[0].datos.equipos.join() === 'montacargas' && rgSrv[0].datos.dias.length === 3 && rgSrv[0].cedula_fin === '1457',
+    'Registro: queda como candidato nuevo con sus respuestas');
+  ok(/en revisión/i.test(await rg.page.textContent('#regApp')), 'Registro: al enviar le dice que está en revisión');
+  await rg.page.screenshot({ path: SHOTS + '/13_registro.png' });
+  // misma cédula: ve el estado; cédula del personal: lo enlaza
+  const est = await rg.page.evaluate(async () => { regInicio(); document.getElementById('rg_ced').value = ' 8-912-1457 '; await rgConsultar(); const a = _rg.paso + ':' + _rg.estado;
+    regInicio(); document.getElementById('rg_ced').value = '8-111-222'; await rgConsultar(); const b = _rg.paso + ':' + _rg.estado + ':' + /Ya estás en nuestro personal/.test(document.getElementById('regApp').textContent);
+    await rpc('ch_registro_enviar', { p_key: STATE_KEY, p_cedula: '8-111-222', p_datos: { nombre: 'Vieja Conocida', telefono: '66001122', zona: 'Panamá', consentimiento: true, previo: ['dpworld', 'x'], equipos: ['reach', 'avion'] } });
+    let sinCons = ''; try { await rpc('ch_registro_enviar', { p_key: STATE_KEY, p_cedula: '9-999-999', p_datos: { nombre: 'Sin Permiso', telefono: '66001122' } }); } catch (e) { sinCons = e.message; }
+    return { a, b, sinCons, n: window.__SRV.registros.length, vieja: window.__SRV.registros.find(r => r.nombre === 'Vieja Conocida') }; });
+  ok(est.a === 'estado:revision', 'Registro: con la misma cédula ve que su registro está en revisión');
+  ok(est.b === 'datos:personal:true', 'Registro: quien ya está en el personal puede completar sus datos');
+  ok(est.vieja && est.vieja.persona_id === 'pVieja' && est.vieja.datos.equipos.join() === 'reach' && est.vieja.datos.previo.join() === 'dpworld', 'Registro: se enlaza con el personal por la cédula y solo guarda respuestas de la lista');
+  ok(/CONSENTIMIENTO/.test(est.sinCons) && est.n === 2, 'Registro: el servidor rechaza un registro sin consentimiento');
+  ok(rg.errors.length === 0, 'Registro sin errores JS (' + rg.errors.join(' | ') + ')');
+  // supervisor: Candidatos en el menú, ficha y aprobación
+  await rg.page.evaluate(() => rgSalir()); await rg.page.waitForTimeout(200);
+  await rg.page.fill('#loginUser', 'super'); await rg.page.fill('#loginPass', 'secreto2'); await rg.page.click('#loginBtn'); await rg.page.waitForTimeout(1200);
+  const cd1 = await rg.page.evaluate(async () => { await cargarCandidatos(true); const t = tabsDe(CATS.find(c => c.id === 'personal')).find(x => x[0] === 'ins:candidatos');
+    return { menu: !!t, badge: t ? +t[3]() : 0 }; });
+  ok(cd1.menu && cd1.badge === 2, 'Candidatos: el supervisor los ve en Personal con la insignia de nuevos (' + cd1.badge + ')');
+  await irA(rg.page, 'Candidatos'); await rg.page.waitForTimeout(600);
+  const lista = await rg.page.textContent('#candBox');
+  ok(/María Fernanda Castillo/.test(lista) && /Ya está en el personal/.test(lista) && /Vieja Conocida/.test(lista), 'Candidatos: la lista muestra a los registrados y quién ya está en el personal');
+  ok(await rg.page.evaluate(() => { _cand.f = ['montacargas']; pintarListaCand(true); const t = document.getElementById('cdLista').textContent; _cand.f = []; pintarListaCand(true); return /María/.test(t) && !/Vieja/.test(t); }), 'Candidatos: el filtro por equipo funciona');
+  await rg.page.screenshot({ path: SHOTS + '/13_candidatos.png' });
+  const ap = await rg.page.evaluate(async () => { const c = _cand.L.find(x => x.nombre.startsWith('María')); abrirCandidato(c.id); await new Promise(r => setTimeout(r, 200));
+    const ficha = document.getElementById('cdBody').textContent; await decidirCandidato('aprobado'); const sinPos = window.__SRV.registros.find(r => r.id === c.id).estado;
+    _cand.pos = ['operador', 'ag']; await decidirCandidato('aprobado'); const r = window.__SRV.registros.find(x => x.id === c.id), p = window.__SRV.personal.find(x => x.id === r.persona_id);
+    return { ficha: /termina en 1457/.test(ficha) && !/8-912-1457/.test(ficha) && /Montacargas/.test(ficha), sinPos, r, p, wa: !!document.querySelector('#cdBody a[href*="wa.me/50766123478"]') }; });
+  ok(ap.ficha, 'Candidatos: la ficha muestra sus datos sin la cédula completa');
+  ok(ap.sinPos === 'nuevo', 'Candidatos: no se aprueba sin posiciones');
+  ok(ap.r.estado === 'aprobado' && ap.p && ap.p.activo && ap.p.puesto_def === 'operador' && ap.p.posiciones.join() === 'operador,ag' && ap.p.cedula === '8-912-1457', 'Candidatos: al aprobar queda en el personal con sus posiciones y su cédula');
+  ok(ap.wa, 'Candidatos: después de aprobar ofrece avisarle por WhatsApp');
+  const tras = await rg.page.evaluate(async () => { hideModal('modalCandidato'); regInicio(); document.getElementById('rg_ced').value = '8-912-1457'; await rgConsultar(); const e = _rg.estado; rgSalir();
+    abrirLinkRegistro(); const link = document.getElementById('rgLink').value, qr = !!document.querySelector('#rgQr canvas,#rgQr img,#rgQr table'); hideModal('modalLinkRegistro');
+    let borrar = ''; try { await rpc('ch_registro_borrar', { p_token: SESSION.token, p_key: STATE_KEY, p_id: _cand.L[0].id }); } catch (x) { borrar = x.message; }
+    return { e, link, qr, borrar }; });
+  ok(tras.e === 'aprobado', 'Registro: después de aprobar, la persona ve que está aprobada');
+  ok(/\?registro/.test(tras.link), 'Candidatos: el link de registro se puede copiar (' + tras.link + ')');
+  ok(/PERMISO/.test(tras.borrar), 'Candidatos: solo el administrador borra datos de un registro');
+  ok(rg.errors.length === 0, 'Candidatos sin errores JS (' + rg.errors.join(' | ') + ')');
+  await rg.ctx.close();
+
   await browser.close();
   console.log(fails ? `\n${fails} FALLAS` : '\nTODO OK');
   process.exit(fails ? 1 : 0);
