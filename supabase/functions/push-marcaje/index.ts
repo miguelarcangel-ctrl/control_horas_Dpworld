@@ -8,6 +8,8 @@
 //   {accion:'marca',  token, key, marcaId}                   → aviso de un marcaje (lo pide la tablet, sesión admin)
 //   {accion:'evento', token, key, evento, ref, titulo, cuerpo, data} → aviso de producción o del turno que detectó la app
 //                                                               (sale una sola vez por ref aunque lo detecten varios equipos)
+//   {accion:'convocar', token, key, convId}                  → aviso de la convocatoria al teléfono de cada convocado
+//                                                               (solo a quien no se le ha avisado; ch_push_subs_personal)
 // Las claves VAPID viven en ch_push_config y solo las lee esta función (service role).
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import webpush from 'npm:web-push@3.6.7';
@@ -24,14 +26,14 @@ const DEF: Record<string, string[]> = {
   responsable: ['ent_resp', 'ent_lin', 'alm_reg', 'tur_sin_abrir', 'lin_arranca', 'lin_mitad', 'lin_meta', 'lin_riesgo', 'lin_paro', 'lin_insumo'],
 };
 // El uso correcto de la app depende de supervisores y del encargado de la línea: sus avisos de operación no se apagan.
-const OBLIG_TURNO = ['tur_sin_abrir', 'tur_libre', 'tur_larga', 'tur_pend', 'tur_sobre_fin', 'tur_sin_cerrar', 'tur_cierre_sin_marca'];
-const OBLIG_LINEA = ['tur_sin_abrir', 'lin_paro', 'lin_insumo', 'lin_riesgo', 'lin_sin_registro', 'lin_sin_cerrar', 'tur_cierre_sin_marca'];
+const OBLIG_TURNO = ['tur_sin_abrir', 'tur_libre', 'tur_larga', 'tur_pend', 'tur_sobre_fin', 'tur_sin_cerrar', 'tur_cierre_sin_marca', 'conv_no', 'conv_sin'];
+const OBLIG_LINEA = ['tur_sin_abrir', 'lin_paro', 'lin_insumo', 'lin_riesgo', 'lin_sin_registro', 'lin_sin_cerrar', 'tur_cierre_sin_marca', 'conv_no', 'conv_sin'];
 const OBLIG: Record<string, string[]> = {
   admin: [...OBLIG_TURNO, ...OBLIG_LINEA],
   supervisor: [...OBLIG_TURNO, ...OBLIG_LINEA],
   responsable: OBLIG_LINEA,
 };
-const RELAY = new Set(['lin_arranca', 'lin_mitad', 'lin_meta', 'lin_riesgo', 'lin_paro', 'lin_insumo', 'lin_cierre', 'tur_libre', 'tur_larga', 'tur_pend', 'tur_sobre', 'tur_sobre_fin', 'tur_reap', 'per_alta', 'tur_sin_abrir', 'tur_sin_cerrar', 'lin_sin_registro', 'lin_sin_cerrar', 'tur_cierre_sin_marca']);
+const RELAY = new Set(['lin_arranca', 'lin_mitad', 'lin_meta', 'lin_riesgo', 'lin_paro', 'lin_insumo', 'lin_cierre', 'tur_libre', 'tur_larga', 'tur_pend', 'tur_sobre', 'tur_sobre_fin', 'tur_reap', 'per_alta', 'tur_sin_abrir', 'tur_sin_cerrar', 'lin_sin_registro', 'lin_sin_cerrar', 'tur_cierre_sin_marca', 'conv_no', 'conv_sin']);
 const eventoMarca = (m: any) => m.tipo === 'entrada'
   ? (({ supervisor: 'ent_sup', responsable: 'ent_resp', linea: 'ent_lin' } as Record<string, string>)[m.puesto] || 'ent_op')
   : ({ salida_almuerzo: 'alm_sal', regreso_almuerzo: 'alm_reg', salida: 'salida' } as Record<string, string>)[m.tipo];
@@ -63,7 +65,7 @@ Deno.serve(async (req) => {
   if (!yo || !yo.activo) return json({ error: 'SESION' }, 401);
 
   webpush.setVapidDetails('https://control-horas-dpworld.vercel.app', cfg.public_key, cfg.private_key);
-  const enviar = async (subs: any[], payload: unknown) => {
+  const enviar = async (subs: any[], payload: unknown, tabla = 'ch_push_subs') => {
     let n = 0;
     for (const s of subs) {
       try {
@@ -71,7 +73,7 @@ Deno.serve(async (req) => {
         console.log('push enviado', r && r.statusCode, s.endpoint.slice(0, 40));   // 201 = el servicio de avisos lo aceptó
         n++;
       } catch (e: any) {
-        if (e && (e.statusCode === 404 || e.statusCode === 410)) await sb.from('ch_push_subs').delete().eq('endpoint', s.endpoint);   // celular que ya no existe
+        if (e && (e.statusCode === 404 || e.statusCode === 410)) await sb.from(tabla).delete().eq('endpoint', s.endpoint);   // celular que ya no existe
         else console.error('push', e && e.statusCode, e && e.body);
       }
     }
@@ -160,10 +162,30 @@ Deno.serve(async (req) => {
     const { data: nuevo } = await sb.from('ch_push_eventos').upsert({ key: body.key, ref, evento }, { onConflict: 'key,ref', ignoreDuplicates: true }).select();
     if (!nuevo || !nuevo.length) return json({ ok: true, enviados: 0, repetido: true });
     const d = body.data || {}, data: Record<string, string> = {};
-    ['accion', 'lid', 'tid', 'pid'].forEach((k) => { if (typeof d[k] === 'string') data[k] = d[k].slice(0, 60); });
+    ['accion', 'lid', 'tid', 'pid', 'fecha'].forEach((k) => { if (typeof d[k] === 'string') data[k] = d[k].slice(0, 60); });
     if (typeof d.desde === 'number') (data as any).desde = d.desde;
     const n = await enviar(await celularesPara(evento), { title: txt(body.titulo, 120), body: txt(body.cuerpo, 240), tag: ref, data });
     return json({ ok: true, enviados: n });
+  }
+  if (body.accion === 'convocar') {
+    if (!ROLES.includes(yo.rol)) return json({ error: 'PERMISO' }, 403);
+    const { data: c } = await sb.from('ch_convocatorias').select('*').eq('key', body.key).eq('id', txt(body.convId, 40)).maybeSingle();
+    if (!c) return json({ error: 'NO_EXISTE' }, 404);
+    const { data: ps } = await sb.from('ch_conv_personas').select('persona_id, posicion').eq('key', body.key).eq('conv_id', c.id).eq('estado', 'pendiente').is('notificado', null);
+    const ids = (ps || []).map((x: any) => x.persona_id);
+    if (!ids.length) return json({ ok: true, enviados: 0, conApp: [] });
+    const { data: subs } = await sb.from('ch_push_subs_personal').select('endpoint, p256dh, auth, persona_id').eq('key', body.key).in('persona_id', ids);
+    const dia = new Date(c.fecha + 'T12:00:00-05:00').toLocaleDateString('es-PA', { timeZone: 'America/Panama', weekday: 'long', day: 'numeric', month: 'short' });
+    const lim = new Date(c.limite).toLocaleString('es-PA', { timeZone: 'America/Panama', weekday: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+    const conApp: string[] = [];
+    for (const x of ps || []) {
+      const mios = (subs || []).filter((s: any) => s.persona_id === x.persona_id);
+      if (!mios.length) continue;
+      const n = await enviar(mios, { title: 'Convocatoria: ' + dia, body: txt(c.hora_entrada + ' · ' + (c.lugar || '') + ' · ' + (PUESTOS[x.posicion] || x.posicion || '') + '. Confirma antes de: ' + lim, 240),
+        tag: 'conv|' + c.id, data: { accion: 'convocatoria', url: body.key === 'ctrl_horas' ? './registro' : './registro?datos=prueba' } }, 'ch_push_subs_personal');
+      if (n) { conApp.push(x.persona_id); await sb.from('ch_conv_personas').update({ notificado: new Date().toISOString() }).eq('key', body.key).eq('conv_id', c.id).eq('persona_id', x.persona_id); }
+    }
+    return json({ ok: true, enviados: conApp.length, conApp });
   }
   return json({ error: 'ACCION' }, 400);
 });

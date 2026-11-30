@@ -43,7 +43,7 @@ self.addEventListener('notificationclick', e => {
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async cs => {
     const c = cs.find(x => /\/(index\.html)?$/.test(new URL(x.url).pathname)) || cs[0];
     if (c) { try { await c.focus(); } catch (_) {} c.postMessage({ tipo: 'aviso', data }); return; }
-    const url = './index.html' + (data.accion ? '?aviso=' + encodeURIComponent(JSON.stringify(data)) : '');
+    const url = data.url || ('./index.html' + (data.accion ? '?aviso=' + encodeURIComponent(JSON.stringify(data)) : ''));
     return self.clients.openWindow(url);
   }));
 });

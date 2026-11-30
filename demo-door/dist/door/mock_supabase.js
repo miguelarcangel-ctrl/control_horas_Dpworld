@@ -97,7 +97,8 @@
       if(!p||!p.activo)return err('CEDULA','28000');const t='pd'+Math.random();SRV.sesPd=SRV.sesPd||{};SRV.sesPd[t]={key:a.p_key,pid:p.id};return{data:{token:t,nombre:p.nombre}};},
     ch_mi_disponibilidad:a=>{const se=(SRV.sesPd||{})[a.p_token],p=se&&SRV.personal.find(x=>x.id===se.pid&&x.activo);if(!p)return err('SESION','28000');
       const ahora=SRV.ahoraMs||Date.now(),hoy=fechaPA(ahora),mas=(f,n)=>{const d=new Date(f+'T12:00:00');d.setDate(d.getDate()+n);return fechaPA(d.getTime());};SRV.disp=SRV.disp||[];
-      return{data:{nombre:p.nombre,posiciones:p.posiciones||[],puesto_def:p.puesto_def,hoy,cierre_manana:new Date(ahora).getHours()>=14,registro:(SRV.registros||[]).some(r=>r.persona_id===p.id),
+      return{data:{nombre:p.nombre,posiciones:p.posiciones||[],puesto_def:p.puesto_def,hoy,cierre_manana:new Date(ahora).getHours()>=14,registro:(SRV.registros||[]).some(r=>r.persona_id===p.id),push:(SRV.subsPd||[]).some(x=>x.persona_id===p.id),
+        convocatorias:(SRV.convs||[]).filter(c=>c.key===se.key&&c.fecha>=hoy).flatMap(c=>c.personas.filter(x=>x.id===p.id&&x.estado!=='quitado').map(x=>({id:c.id,fecha:c.fecha,hora_entrada:c.hora_entrada,hora_salida:c.hora_salida,lugar:c.lugar,cliente:c.cliente,supervisor:c.supervisor,nota:c.nota,limite:c.limite,posicion:x.posicion,estado:x.estado,respondido:x.respondido}))),
         dias:[1,2,3,4,5,6,7].map(n=>{const f=mas(hoy,n),d=SRV.disp.find(x=>x.key===se.key&&x.persona_id===p.id&&x.fecha===f);return{fecha:f,disponible:d?d.disponible:null,nota:d?d.nota:null};})}};},
     ch_marcar_disponibilidad:a=>{const se=(SRV.sesPd||{})[a.p_token];if(!se)return err('SESION','28000');const ahora=SRV.ahoraMs||Date.now(),hoy=fechaPA(ahora),
       dd=Math.round((new Date(a.p_fecha+'T12:00:00')-new Date(hoy+'T12:00:00'))/864e5);if(!(dd>=1&&dd<=7))return err('FECHA');if(dd===1&&new Date(ahora).getHours()>=14)return err('CERRADO');
@@ -110,11 +111,37 @@
       SRV.registros=SRV.registros||[];const r=SRV.registros.find(x=>x.persona_id===p.id),f={nombre:d.nombre.trim(),telefono:String(d.telefono).replace(/[^0-9+]/g,''),zona:d.zona||'',emergencia:d.emergencia||'',datos:{bodega:d.bodega,temporal:d.temporal,previo:d.previo||[],equipos:d.equipos||[],certs:d.certs||[],dias:d.dias||[]}};
       if(r)Object.assign(r,f);else SRV.registros.push({key:se.key,id:'rg'+Math.random().toString(36).slice(2,8),cedula:normCed(p.cedula),cedula_fin:null,...f,estado:'aprobado',persona_id:p.id,posiciones:p.posiciones||[p.puesto_def],equipos_ok:[],nota:null,revisado_por:'ya en el personal',creado:new Date().toISOString(),envios:1});
       return fns.ch_mi_disponibilidad({p_token:a.p_token});},
-    ch_disponibilidad_tablero:a=>{const u=user(a.p_token);if(!u)return err('SESION','28000');if(!['admin','supervisor'].includes(u.rol))return err('PERMISO','42501');
+    // Convocatoria (20261130_convocatoria.sql)
+    ch_convocar:a=>{const u=user(a.p_token);if(!u)return err('SESION','28000');if(!['admin','supervisor','responsable'].includes(u.rol))return err('PERMISO','42501');
+      const P=a.p_personas||[];if(!P.length)return err('SIN_PERSONAS');SRV.convs=SRV.convs||[];const ahora=SRV.ahoraMs||Date.now(),hoy=fechaPA(ahora);let c;
+      if(a.p_conv&&a.p_conv.id){c=SRV.convs.find(x=>x.id===a.p_conv.id);if(!c)return err('NO_EXISTE');}
+      else{const k=a.p_conv||{};if(!k.fecha||k.fecha<hoy)return err('FECHA');if(!/^\d\d:\d\d$/.test(k.hora_entrada||'')||!/^\d\d:\d\d$/.test(k.hora_salida||'')||k.hora_salida<=k.hora_entrada)return err('HORAS');
+        const d=new Date(k.fecha+'T18:00:00');d.setDate(d.getDate()-1);const lim=d.getTime()>ahora+18e5?d.getTime():ahora+36e5;
+        c={key:a.p_key,id:'cv'+Math.random().toString(36).slice(2,8),fecha:k.fecha,hora_entrada:k.hora_entrada,hora_salida:k.hora_salida,lugar:k.lugar||'',cliente:k.cliente||'',supervisor:k.supervisor||u.nombre,nota:k.nota||null,limite:new Date(lim).toISOString(),tope_motivo:null,creado_por:u.username,creado:new Date().toISOString(),personas:[]};}
+      const hm=x=>{const[h,m]=x.split(':').map(Number);return h+m/60;},span=hm(c.hora_salida)-hm(c.hora_entrada),hc=Math.max(0,span-(span>6?1:0));
+      const hs=pid=>{const t=fns.ch_disponibilidad_tablero({p_token:a.p_token,p_key:a.p_key,p_fecha:c.fecha});const x=(t.data||[]).find(y=>y.id===pid);return x?x.horas:0;};
+      const pasan=[];for(const x of P){const per=SRV.personal.find(y=>y.id===x.id&&y.activo);if(!per)return err('PERSONA');const pos=x.posicion||(per.posiciones||[])[0]||per.puesto_def;
+        if(u.rol==='responsable'&&(pos!=='linea'||!((per.posiciones||[]).includes('linea')||per.puesto_def==='linea')))return err('SOLO_LINEA','42501');
+        if(SRV.convs.some(cv=>cv.fecha===c.fecha&&cv.personas.some(y=>y.id===per.id&&['pendiente','confirmado'].includes(y.estado))))return err('YA_CONVOCADO: '+per.nombre);
+        if(hs(per.id)+hc>48)pasan.push(per.nombre);}
+      if(pasan.length&&!String(a.p_motivo_tope||'').trim())return err('TOPE: '+pasan.join(', '));
+      if(pasan.length)c.tope_motivo=(c.tope_motivo?c.tope_motivo+' · ':'')+a.p_motivo_tope.trim();
+      if(!SRV.convs.includes(c))SRV.convs.push(c);
+      P.forEach(x=>{const per=SRV.personal.find(y=>y.id===x.id),o={id:per.id,nombre:per.nombre,posicion:x.posicion||(per.posiciones||[])[0]||per.puesto_def,estado:'pendiente',respondido:null,motivo:null,horas_previas:hs(per.id),horas_conv:hc,notificado:null,agregado:new Date().toISOString()};
+        const i=c.personas.findIndex(y=>y.id===per.id);if(i>=0)c.personas[i]=o;else c.personas.push(o);});
+      return{data:{id:c.id,personas:P.length,limite:c.limite}};},
+    ch_convocatorias_list:a=>{const u=user(a.p_token);if(!u)return err('SESION','28000');if(!['admin','supervisor','responsable'].includes(u.rol))return err('PERMISO','42501');
+      return{data:clone((SRV.convs||[]).filter(c=>c.key===a.p_key&&c.fecha>=a.p_desde&&(u.rol!=='responsable'||c.personas.some(x=>x.posicion==='linea')))).map(c=>({...c,personas:c.personas.map(x=>{const r=(SRV.registros||[]).find(y=>y.persona_id===x.id);return{...x,telefono:r?r.telefono:null,push:(SRV.subsPd||[]).some(y=>y.persona_id===x.id)};})}))};},
+    ch_conv_quitar:a=>{const u=user(a.p_token);if(!u)return err('SESION','28000');const c=(SRV.convs||[]).find(x=>x.id===a.p_conv),x=c&&c.personas.find(y=>y.id===a.p_persona);if(x){x.estado='quitado';x.respondido=new Date().toISOString();x.motivo='Quitado por '+u.username;}return{data:null};},
+    ch_responder_convocatoria:a=>{const se=(SRV.sesPd||{})[a.p_token];if(!se)return err('SESION','28000');const c=(SRV.convs||[]).find(x=>x.id===a.p_conv),x=c&&c.personas.find(y=>y.id===se.pid&&y.estado!=='quitado');
+      if(!x)return err('NO_EXISTE');if(c.fecha<fechaPA(SRV.ahoraMs||Date.now()))return err('FECHA');x.estado=a.p_confirma?'confirmado':'rechazado';x.respondido=new Date().toISOString();x.motivo=a.p_confirma?null:(a.p_motivo||'').trim()||null;
+      return fns.ch_mi_disponibilidad({p_token:a.p_token});},
+    ch_personal_push:a=>{const se=(SRV.sesPd||{})[a.p_token];if(!se)return err('SESION','28000');SRV.subsPd=(SRV.subsPd||[]).filter(x=>x.endpoint!==a.p_endpoint);SRV.subsPd.push({endpoint:a.p_endpoint,persona_id:se.pid});return{data:null};},
+    ch_disponibilidad_tablero:a=>{const u=user(a.p_token);if(!u)return err('SESION','28000');if(!['admin','supervisor','responsable'].includes(u.rol))return err('PERMISO','42501');
       const d0=new Date(a.p_fecha+'T12:00:00'),lun=new Date(d0);lun.setDate(d0.getDate()-((d0.getDay()+6)%7));const ini=fechaPA(lun.getTime()),fin=(()=>{const x=new Date(lun);x.setDate(x.getDate()+6);return fechaPA(x.getTime());})();
       const horas=pid=>{const M=SRV.marcas.filter(m=>m.persona_id===pid&&!m.anulado&&m.fecha>=ini&&m.fecha<=fin).sort((x,y)=>Date.parse(x.ts)-Date.parse(y.ts));let h=0,st=null;
         M.forEach(m=>{const t=Date.parse(m.ts);if(m.tipo==='entrada'||m.tipo==='regreso_almuerzo'){if(st==null)st=t;}else if(st!=null){h+=t-st;st=null;}});return Math.round(h/36e3)/100;};
-      return{data:SRV.personal.filter(p=>p.key===a.p_key&&p.activo&&(!['supervisor','responsable'].includes(p.puesto_def)||(p.posiciones||[]).length)).map(p=>{const d=(SRV.disp||[]).find(x=>x.key===a.p_key&&x.persona_id===p.id&&x.fecha===a.p_fecha),r=(SRV.registros||[]).find(x=>x.persona_id===p.id);
+      return{data:SRV.personal.filter(p=>p.key===a.p_key&&p.activo&&(!['supervisor','responsable'].includes(p.puesto_def)||(p.posiciones||[]).length)&&(u.rol!=='responsable'||(p.posiciones||[]).includes('linea')||p.puesto_def==='linea')).map(p=>{const d=(SRV.disp||[]).find(x=>x.key===a.p_key&&x.persona_id===p.id&&x.fecha===a.p_fecha),r=(SRV.registros||[]).find(x=>x.persona_id===p.id);
         return{id:p.id,nombre:p.nombre,puesto_def:p.puesto_def,posiciones:p.posiciones||[],disponible:d?d.disponible:null,nota:d?d.nota:null,horas:horas(p.id),telefono:r?r.telefono:null};}).sort((x,y)=>x.nombre.localeCompare(y.nombre))};},
     ch_registro_enviar:a=>{if(!['ctrl_horas','ctrl_horas_test'].includes(a.p_key))return err('KEY');const c=normCed(a.p_cedula),d=a.p_datos||{};SRV.registros=SRV.registros||[];
       if(c.length<4||!/^[0-9A-Z-]+$/.test(c))return err('CEDULA');const nom=String(d.nombre||'').trim().slice(0,80),tel=String(d.telefono||'').replace(/[^0-9+]/g,'').slice(0,15);
@@ -198,6 +225,8 @@
     if(body.accion==='marca'){if(u.rol!=='admin')return{data:null,error:{message:'PERMISO'}};const m=SRV.marcas.find(x=>x.id===body.marcaId);if(!m||m.push_enviado)return{data:{ok:true,enviados:0},error:null};m.push_enviado=true;return{data:{ok:true,enviados:SRV.subs.filter(x=>x.key===body.key).length},error:null};}
     if(body.accion==='evento'){if(SRV.eventos.has(body.key+'|'+body.ref))return{data:{ok:true,enviados:0,repetido:true},error:null};SRV.eventos.add(body.key+'|'+body.ref);return{data:{ok:true,enviados:1},error:null};}
     if(body.accion==='estado'){if(u.rol!=='admin')return{data:null,error:{message:'PERMISO'}};const por={};SRV.subs.filter(x=>x.key===body.key).forEach(x=>{por[x.usuario_id]=por[x.usuario_id]||{usuario_id:x.usuario_id,n:0};por[x.usuario_id].n++;});return{data:{ok:true,usuarios:Object.values(por)},error:null};}
+    if(body.accion==='convocar'){const c=(SRV.convs||[]).find(x=>x.id===body.convId);if(!c)return{data:null,error:{message:'NO_EXISTE'}};const conApp=[];
+      c.personas.filter(x=>x.estado==='pendiente'&&!x.notificado).forEach(x=>{if((SRV.subsPd||[]).some(y=>y.persona_id===x.id)){x.notificado=new Date().toISOString();conApp.push(x.id);}});return{data:{ok:true,enviados:conApp.length,conApp},error:null};}
     if(body.accion==='prueba'){const n=SRV.subs.filter(x=>x.usuario_id===u.id).length;return{data:body.espera?{ok:true,programado:body.espera,celulares:n}:{ok:true,enviados:n,celulares:n},error:null};}
     return{data:null,error:{message:'ACCION'}};}};
   window.supabase={createClient:()=>({functions,rpc:async(fn,args)=>{SRV.calls.push(fn);await new Promise(r=>setTimeout(r,5));

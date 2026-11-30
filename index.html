@@ -533,6 +533,15 @@ body.con-sel .avisos-app{bottom:90px}
 .tb-n{flex:1;min-width:0}.tb-n b{display:block;font-size:.92rem;color:var(--t)}.tb-n small{color:var(--t3);font-size:.74rem}
 .tb-h{text-align:right;font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:1rem;color:var(--t);white-space:nowrap}.tb-h small{display:block;font-family:'Barlow',sans-serif;font-weight:400;font-size:.68rem;color:var(--t3)}
 .tb-h.rojo,.tb-h.rojo small{color:#E53E3E}
+.tb-ck{width:22px;height:22px;border-radius:6px;border:2px solid var(--b2);flex-shrink:0;cursor:pointer;background:transparent;padding:0}
+.tb-p.sel{background:rgba(0,195,137,.08);border-color:var(--green)}.tb-p.sel .tb-ck{background:var(--green);border-color:var(--green)}
+.tb-bar{position:sticky;bottom:0;background:var(--bg);padding:10px 0 4px;display:flex;gap:8px;z-index:2}
+.cv-conv{border:1.5px solid var(--b1);border-radius:12px;padding:10px 12px;background:var(--card);margin-bottom:10px;display:flex;flex-direction:column;gap:6px}
+.cv-conv .tit{font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:1rem;text-transform:uppercase;letter-spacing:.3px;color:var(--t)}
+.cv-per{display:flex;flex-wrap:wrap;align-items:center;gap:6px;border-top:1px dashed var(--b1);padding-top:6px}.cv-per .n{flex:1 1 100%;min-width:0}.cv-per .n b{display:block;font-size:.88rem;color:var(--t)}.cv-per .n small{color:var(--t3);font-size:.72rem}
+.cv-per .acc{display:flex;flex-wrap:wrap;gap:6px;align-items:center;width:100%}
+.rs-e{font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:.72rem;text-transform:uppercase;letter-spacing:.04em;white-space:nowrap}
+.rs-e.confirmado{color:var(--green)}.rs-e.rechazado{color:#E53E3E}.rs-e.pendiente{color:var(--amber)}.rs-e.quitado{color:var(--t3)}
 .cd-qr{display:flex;justify-content:center;padding:10px;background:#fff;border-radius:12px}
 .la-card{max-width:620px;width:100%;margin:0 auto;flex:1;display:flex;flex-direction:column;gap:12px;background:var(--card);border-radius:22px;padding:16px;box-shadow:var(--shadow)}
 .la-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
@@ -1691,6 +1700,12 @@ body.con-sel .toast{bottom:96px}
     <div id="cdBody"></div>
   </div>
 </div>
+<div class="overlay hidden" id="modalConvocar">
+  <div class="modal">
+    <div class="modal-hdr"><span class="modal-title" id="cvTitulo">Convocar</span><span class="modal-close" onclick="hideModal('modalConvocar')">×</span></div>
+    <div id="cvBody"></div>
+  </div>
+</div>
 <div class="overlay hidden" id="modalLinkRegistro">
   <div class="modal">
     <div class="modal-hdr"><span class="modal-title">Link de registro</span><span class="modal-close" onclick="hideModal('modalLinkRegistro')">×</span></div>
@@ -2286,6 +2301,7 @@ async function startApp(){
   setNav(esResponsable()?'lineas':esCliente()?(marcajeClienteOn()?'miturno':'pedidos'):'supervisor');
   if(esCliente()){ renderAll(); avisarRespuestasCliente(); avisarProformasCliente(); avisarCotizacionesCliente(); avisarAvanzadoCliente(); if(tutorialPendiente()) setTimeout(()=>{ if(!_tour&&tutorialPendiente()) iniciarTutorial(); },900); return; }
   if(['admin','supervisor'].includes(currentUser.rol)) cargarCandidatos();
+  if(['admin','supervisor','responsable'].includes(currentUser.rol)) setTimeout(()=>revisarConvocatorias(),3000);
   cargarMisAvisos(); cargarPersonal().then(cargarMarcas).then(()=>{ suscribirPush().then(revisarRegistroAvisos); if(enKiosco()){ if(['admin','supervisor'].includes(currentUser.rol)) entrarKiosco(); else try{ localStorage.removeItem(KIOSCO_KEY); }catch(e){} } });
   if(_lineasMigradas){ _lineasMigradas=false; save(); }
   const now=new Date();
@@ -2689,6 +2705,8 @@ function htmlMiDisp(){
   const manana=D.dias[0]&&D.dias[0].fecha;
   return `<div class="la-h">Hola, ${esc((D.nombre||'').split(' ')[0])}</div>
     <div class="li-sub">Marca los días que puedes venir a trabajar. Para mañana puedes marcar hasta las <b>2:00 p. m.</b></div>
+    ${(D.convocatorias||[]).length?`<div class="asig-ttl">Mis convocatorias</div>${htmlMisConv(D)}`:''}
+    ${!D.push?`<button type="button" class="btn btn-ghost btn-full" onclick="activarAvisosPersonal()">Recibir mis convocatorias en este teléfono</button>`:''}
     <div class="dsp-ley"><b>Marcar disponible no es una convocatoria.</b> Solo vale la convocatoria que te envíe el supervisor y que tú confirmes.</div>
     ${!D.registro?`<button type="button" class="btn btn-ghost btn-full" onclick="_rg.personal=true;_rg.d=rgNuevoD();_rg.d.nombre=_rg.disp.nombre||'';rgIr('datos')">Completar mis datos de contacto</button>`:''}
     ${pos.length?`<div class="asig-ttl">Tus posiciones (las define el supervisor)</div><div class="chip-wrap">${pos.map(x=>`<span class="chip selected">${esc(nombrePos(x))}</span>`).join('')}</div>`:''}
@@ -2699,8 +2717,7 @@ function htmlMiDisp(){
         <button type="button" class="dsp-b${x.disponible===false?' no':''}"${dis} onclick="marcarMiDia('${x.fecha}',${x.disponible===false?'null':'false'})">No</button></div>
         ${x.disponible?`<input type="text" maxlength="120" placeholder="Nota (opcional): p. ej. solo hasta las 5:00 p. m." value="${esc(x.nota||'')}"${dis} onchange="marcarMiDia('${x.fecha}',true,this.value)">`:''}</div>`; }).join('')}
     <div class="li-sub">Toca otra vez la opción marcada para quitarla. Se guarda al tocar.</div>
-    <div class="asig-ttl">Mis convocatorias</div>
-    <div class="li-sub">Cuando un supervisor te convoque, aparecerá aquí.</div>
+    ${(D.convocatorias||[]).length?'':'<div class="asig-ttl">Mis convocatorias</div><div class="li-sub">Cuando un supervisor te convoque, aparecerá aquí.</div>'}
     <button type="button" class="btn btn-ghost" onclick="rgSalir()">Salir</button>`;
 }
 async function marcarMiDia(fecha, disp, nota){
@@ -2713,9 +2730,11 @@ async function marcarMiDia(fecha, disp, nota){
 }
 
 // ── Tablero de disponibilidad (supervisores y administrador) ──
-let _disp={fecha:null,pos:'',L:null,err:'',cargando:false,ts:0};
+let _disp={fecha:null,pos:'',L:null,err:'',cargando:false,ts:0,sel:new Set()};
 async function cargarDispTablero(forzar){
-  if(!SESSION||!['admin','supervisor'].includes(currentUser&&currentUser.rol)) return;
+  if(!SESSION||!['admin','supervisor','responsable'].includes(currentUser&&currentUser.rol)) return;
+  if(esResponsable()) _disp.pos='linea';
+  cargarConvocatorias();
   if(!_disp.fecha) _disp.fecha=fechaMenos(hoyStr(),-1);
   if(_disp.cargando) return; _disp.cargando=true;
   try{ _disp.L=await rpc('ch_disponibilidad_tablero',{p_token:SESSION.token,p_key:STATE_KEY,p_fecha:_disp.fecha})||[]; _disp.err=''; }
@@ -2727,22 +2746,201 @@ function htmlDispTablero(){
   if(!_disp.fecha) _disp.fecha=fechaMenos(hoyStr(),-1);
   const hoy=hoyStr(), dias=[...Array(8)].map((_,i)=>fechaMenos(hoy,-i));
   const lbl=(f,i)=>i===0?'Hoy':i===1?'Mañana '+fechaLarga(f).split(' ').slice(0,2).join(' '):fechaLarga(f).split(' ').slice(0,2).join(' ');
-  let h=`<div class="chip-wrap" style="margin-bottom:8px">${dias.map((f,i)=>`<button type="button" class="chip${_disp.fecha===f?' selected':''}" onclick="_disp.fecha='${f}';_disp.L=null;cargarDispTablero();document.getElementById('dispBox').innerHTML=htmlDispTablero()">${esc(lbl(f,i))}</button>`).join('')}</div>
-    <div class="chip-wrap">${[['','Todas'],...posicionesCand().map(c=>[c.id,c.nombre])].map(([k,t])=>`<button type="button" class="chip${_disp.pos===k?' selected':''}" onclick="_disp.pos='${k}';document.getElementById('dispBox').innerHTML=htmlDispTablero()">${esc(t)}</button>`).join('')}</div>`;
+  let h=`<div class="chip-wrap" style="margin-bottom:8px">${dias.map((f,i)=>`<button type="button" class="chip${_disp.fecha===f?' selected':''}" onclick="_disp.fecha='${f}';_disp.L=null;_disp.sel.clear();cargarDispTablero();pintarDisp()">${esc(lbl(f,i))}</button>`).join('')}</div>
+    <div class="chip-wrap">${[['','Todas'],...posicionesCand().map(c=>[c.id,c.nombre])].map(([k,t])=>`<button type="button" class="chip${_disp.pos===k?' selected':''}" onclick="${esResponsable()?'':`_disp.pos='${k}';pintarDisp()`}">${esc(t)}</button>`).join('')}</div>`;
   if(_disp.err) return h+`<div class="empty-text">${esc(_disp.err)}</div>`;
   if(!_disp.L) return h+'<div class="empty-text">Cargando…</div>';
   const L=_disp.L.filter(p=>!_disp.pos||posDe(p).includes(_disp.pos)), manana=_disp.fecha===fechaMenos(hoy,-1);
   const horas=p=>+p.horas||0, fmtH=n=>(Math.round(n*10)/10).toString().replace('.',',');
-  const fila=(p,cl)=>{ const hh=horas(p), roja=hh>=TOPE_SEMANA-4, tel=p.telefono;
-    return `<div class="tb-p ${cl}"><div class="tb-n"><b>${esc(p.nombre)}</b><small>${posDe(p).map(nombrePos).map(esc).join(' · ')||'Sin posición'}${p.nota?' · '+esc(p.nota):''}</small>
+  const conv=convocadosDe(_disp.fecha);
+  const fila=(p,cl)=>{ const hh=horas(p), roja=hh>=TOPE_SEMANA-4, tel=p.telefono, ya=conv[p.id], sel=_disp.sel.has(p.id);
+    const ck=cl===''&&!ya&&puedeConvocar(p)?`<button type="button" class="tb-ck" aria-label="Seleccionar" onclick="selConv('${p.id}')"></button>`:'';
+    return `<div class="tb-p ${cl}${sel?' sel':''}">${ck}<div class="tb-n"><b>${esc(p.nombre)}</b><small>${posDe(p).map(nombrePos).map(esc).join(' · ')||'Sin posición'}${p.nota?' · '+esc(p.nota):''}</small>${ya?`<div class="cd-tags"><span class="cd-tag ${ya==='confirmado'?'v':ya==='rechazado'?'r':'a'}">${{pendiente:'Convocado · sin confirmar',confirmado:'Convocado · confirmó',rechazado:'Convocado · no puede'}[ya]}</span></div>`:''}
       ${cl==='sr'&&tel?`<div style="margin-top:6px"><a class="btn btn-ghost btn-sm" target="_blank" rel="noopener" href="${esc(waLink(tel,'Hola '+p.nombre.split(' ')[0]+', te habla el supervisor de DP World. ¿Estás disponible para trabajar el '+fechaLarga(_disp.fecha)+'? Puedes marcarlo en '+linkRegistro()))}">Preguntarle por WhatsApp</a></div>`:''}</div>
       <div class="tb-h${roja?' rojo':''}">${fmtH(hh)} h<small>${hh>=TOPE_SEMANA?'pasó el tope de '+TOPE_SEMANA:roja?'cerca del tope de '+TOPE_SEMANA:'esta semana'}</small></div></div>`; };
   const si=L.filter(p=>p.disponible===true).sort((a,b)=>horas(b)-horas(a)||a.nombre.localeCompare(b.nombre)), no=L.filter(p=>p.disponible===false), sr=L.filter(p=>p.disponible==null);
-  h+=`<div class="li-sub" style="margin-top:8px">Los disponibles van ordenados por horas trabajadas en la semana (más horas primero). En rojo, quien está cerca del tope de ${TOPE_SEMANA} h.</div>`;
+  h+=htmlConvDia(_disp.fecha);
+  h+=`<div class="li-sub" style="margin-top:8px">Los disponibles van ordenados por horas trabajadas en la semana (más horas primero). En rojo, quien está cerca del tope de ${TOPE_SEMANA} h. Marca a quienes vas a convocar.</div>`;
   h+=`<div class="tb-g"><span>Disponibles · ${si.length}</span></div>`+(si.length?si.map(p=>fila(p,'')).join(''):'<div class="empty-text">Nadie ha marcado que está disponible.</div>');
   h+=`<div class="tb-g"><span>No disponibles · ${no.length}</span></div>`+no.map(p=>fila(p,'no')).join('');
   h+=`<div class="tb-g"><span>Sin responder · ${sr.length}</span>${manana?'<span>cierra a las 2:00 p. m.</span>':''}</div>`+sr.map(p=>fila(p,'sr')).join('');
+  const n=[..._disp.sel].filter(id=>L.some(p=>p.id===id)).length;
+  if(n) h+=`<div class="tb-bar"><button type="button" class="btn btn-green" style="flex:1;justify-content:center;height:48px" onclick="abrirConvocar()">Convocar a ${n}</button><button type="button" class="btn btn-ghost" onclick="_disp.sel.clear();pintarDisp()">Quitar selección</button></div>`;
   return h;
+}
+
+// ── Convocatoria: el supervisor convoca a los disponibles; la persona confirma o dice que no puede ──
+let _conv={L:null,cargando:false,ts:0,edit:null,disp:{}};
+const pintarDisp=()=>{ const b=document.getElementById('dispBox'); if(b) b.innerHTML=htmlDispTablero(); };
+function puedeConvocar(p){ return !esResponsable()||posDe(p).includes('linea'); }
+function selConv(id){ _disp.sel.has(id)?_disp.sel.delete(id):_disp.sel.add(id); pintarDisp(); }
+function convocadosDe(fecha){ const o={}; (_conv.L||[]).filter(c=>c.fecha===fecha).forEach(c=>(c.personas||[]).forEach(x=>{ if(x.estado!=='quitado') o[x.id]=x.estado; })); return o; }
+function abrirDispFecha(f){ if(f) _disp.fecha=f; _disp.L=null; _disp.sel.clear(); abrirSeccion('disponibilidad'); }
+const horaAmPm=hm=>{ if(!hm) return ''; const [h,m]=hm.split(':').map(Number); return (h%12||12)+':'+String(m).padStart(2,'0')+(h<12?' a. m.':' p. m.'); };
+const limiteTxt=ts=>{ const d=new Date(ts); return d.toLocaleDateString('es-PA',{weekday:'long'})+' a las '+horaAmPm(String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')); };
+function horasConv(ent,sal){ const h=(hmToH(sal)-hmToH(ent)); return Math.max(0,h-(h>6?(getConfig().horasAlmuerzo||1):0)); }
+async function cargarConvocatorias(){
+  if(!SESSION||!['admin','supervisor','responsable'].includes(currentUser&&currentUser.rol)||_conv.cargando) return _conv.L;
+  _conv.cargando=true;
+  try{ _conv.L=await rpc('ch_convocatorias_list',{p_token:SESSION.token,p_key:STATE_KEY,p_desde:hoyStr()})||[]; _conv.ts=Date.now(); }
+  catch(e){ console.warn('Convocatorias:',e.message); }
+  _conv.cargando=false; if(_nav==='insights'&&_insSec==='disponibilidad') pintarDisp(); pintarMenu(); return _conv.L;
+}
+// Avisos obligatorios: alguien dice que no puede · quedan convocados sin confirmar a la hora límite (lo revisa cualquier equipo abierto)
+const rechazoAbierto=(c,x)=>x.estado==='rechazado'&&!(c.personas||[]).some(y=>y.id!==x.id&&y.posicion===x.posicion&&Date.parse(y.agregado||0)>Date.parse(x.respondido||0)&&['pendiente','confirmado'].includes(y.estado));
+function convPendientesAviso(){ const now=Date.now(); return (_conv.L||[]).reduce((n,c)=>n+(c.personas||[]).filter(x=>rechazoAbierto(c,x)||x.estado==='pendiente'&&now>Date.parse(c.limite)).length,0); }
+async function revisarConvocatorias(){
+  if(IS_TV||!SESSION||!['admin','supervisor','responsable'].includes(currentUser&&currentUser.rol)) return;
+  const L=await cargarConvocatorias(); if(!L) return;
+  if(['admin','supervisor'].includes(currentUser.rol)) await sincronizarPlanConv(L);
+  const now=Date.now();
+  for(const c of L){
+    const dia=fechaLarga(c.fecha), vivos=(c.personas||[]);
+    for(const x of vivos.filter(y=>rechazoAbierto(c,y))){
+      let disp=_conv.disp[c.fecha]; if(!disp) try{ disp=_conv.disp[c.fecha]=await rpc('ch_disponibilidad_tablero',{p_token:SESSION.token,p_key:STATE_KEY,p_fecha:c.fecha})||[]; }catch(e){ disp=[]; }
+      const usados=new Set(vivos.filter(y=>y.estado!=='quitado').map(y=>y.id));
+      const libres=disp.filter(p=>p.disponible===true&&!usados.has(p.id)&&posDe(p).includes(x.posicion)).sort((a,b)=>(+b.horas||0)-(+a.horas||0));
+      const key='conv_no|'+c.id+'|'+x.id, tit=x.nombre+' no puede el '+dia;
+      const cuerpo=(x.motivo?'«'+x.motivo+'». ':'')+(libres.length?'Disponibles para '+nombrePos(x.posicion)+': '+libres.slice(0,3).map(p=>p.nombre+' ('+(Math.round(p.horas*10)/10)+' h)').join(', ')+'.':'No hay más disponibles de '+nombrePos(x.posicion)+' ese día.');
+      avisoConv(key,'conv_no',tit,cuerpo,c.fecha);
+    }
+    const sin=vivos.filter(y=>y.estado==='pendiente');
+    if(sin.length&&now>Date.parse(c.limite)) avisoConv('conv_sin|'+c.id+'|'+sin.length,'conv_sin',sin.length+' sin confirmar la convocatoria del '+dia,sin.map(y=>y.nombre).join(', ')+'. Llámalos o reemplázalos.',c.fecha);
+  }
+}
+function avisoConv(key,evento,tit,cuerpo,fecha){
+  if(!enKiosco()&&!_avisosApp.some(a=>a.key===key)){ _avisosApp.unshift({key,titulo:tit,cuerpo,data:{accion:'convocatoria',fecha}}); pintarAvisosApp(); }
+  emitirAviso(evento,key,tit,cuerpo,{accion:'convocatoria',fecha});
+}
+setInterval(()=>{ revisarConvocatorias().catch(()=>{}); },120000);
+// Los convocados (operador y ayudante) quedan en el plan del turno de ese día; quien no puede o se quita, sale del plan
+async function sincronizarPlanConv(L){
+  let cambio=false; const cfg=getConfig(), fin=cfg.horaFin||'17:00';
+  for(const c of L){
+    const P=(c.personas||[]).filter(x=>!['linea','responsable','supervisor'].includes(x.posicion));
+    if(!P.length) continue;
+    let plan=(S.turnosProgramados||[]).find(p=>p.fecha===c.fecha&&p.estado==='programado');
+    const activos=P.filter(x=>['pendiente','confirmado'].includes(x.estado));
+    if(!plan){ if(!activos.length||(S.turno&&S.turno.fecha===c.fecha)) continue;
+      const hp=horasJornada('completa',c.fecha);
+      plan={id:uid(),fecha:c.fecha,hora:c.hora_entrada,jornada:'completa',tareas:[],colabs:[],personas:[],sobre:null,horasProd:0,hpPorPersona:hp,totalHNecesarias:0,personasNecesarias:0,
+        creadoPor:quien(),estado:'programado',creadoEn:Date.now(),desdeConvocatoria:true};
+      (S.turnosProgramados=S.turnosProgramados||[]).push(plan); cambio=true; }
+    P.forEach(x=>{ const i=plan.personas.findIndex(y=>y.pid===x.id), vivo=['pendiente','confirmado'].includes(x.estado), cargo=CARGO_DE[x.posicion]||'operador';
+      if(vivo&&i<0){ plan.personas.push({pid:x.id,nombre:x.nombre,cargo,tareaRow:'',estado:'planificado',conv:c.id}); plan.colabs.push({id:x.id,nombre:x.nombre,cargo}); cambio=true; }
+      if(!vivo&&i>=0&&plan.personas[i].conv===c.id){ plan.personas.splice(i,1); plan.colabs=plan.colabs.filter(y=>y.id!==x.id); if(plan.sobre) plan.sobre.personas=(plan.sobre.personas||[]).filter(y=>y!==x.id); cambio=true; }
+      if(vivo&&c.hora_salida>fin){ plan.sobre=plan.sobre||{hasta:c.hora_salida,motivo:'Sobretiempo de la convocatoria',personas:[]};
+        if(c.hora_salida>plan.sobre.hasta){ plan.sobre.hasta=c.hora_salida; cambio=true; }
+        if(!plan.sobre.personas.includes(x.id)){ plan.sobre.personas.push(x.id); cambio=true; } } });
+    plan.horasProd=plan.colabs.length*(plan.hpPorPersona||8);
+  }
+  if(cambio){ try{ await save(); }catch(e){ console.warn('Plan de la convocatoria:',e.message); } }
+}
+function htmlConvDia(fecha){
+  const C=(_conv.L||[]).filter(c=>c.fecha===fecha); if(!C.length) return '';
+  const now=Date.now();
+  return `<div class="tb-g"><span>Convocatorias de este día · ${C.length}</span></div>`+C.map(c=>{
+    const P=(c.personas||[]).filter(x=>x.estado!=='quitado'), n=k=>P.filter(x=>x.estado===k).length, vencida=now>Date.parse(c.limite);
+    const msg=x=>`Hola ${x.nombre.split(' ')[0]}, te habla ${c.supervisor||'el supervisor'} de DP World. Estás convocado el ${fechaLarga(c.fecha)}: entrada ${horaAmPm(c.hora_entrada)}, salida estimada ${horaAmPm(c.hora_salida)}${c.lugar?', en '+c.lugar:''}, como ${nombrePos(x.posicion)}${c.cliente?' ('+c.cliente+')':''}.${c.nota?' '+c.nota:''} Confirma en ${linkRegistro()} antes del ${limiteTxt(c.limite)}.`;
+    return `<div class="cv-conv"><div class="tit">${horaAmPm(c.hora_entrada)} a ${horaAmPm(c.hora_salida)}${c.lugar?' · '+esc(c.lugar):''}</div>
+      <div class="li-sub">${[c.cliente,c.supervisor?'a cargo de '+c.supervisor:'','confirmar antes del '+limiteTxt(c.limite)].filter(Boolean).map(esc).join(' · ')}${c.tope_motivo?'<br>Pasan del tope de '+TOPE_SEMANA+' h: '+esc(c.tope_motivo):''}</div>
+      <div class="chip-wrap"><span class="cd-tag v">${n('confirmado')} confirmaron</span>${n('rechazado')?`<span class="cd-tag r">${n('rechazado')} no pueden</span>`:''}${n('pendiente')?`<span class="cd-tag a">${n('pendiente')} sin responder${vencida?' · venció':''}</span>`:''}</div>
+      ${P.map(x=>`<div class="cv-per"><div class="n"><b>${esc(x.nombre)}</b><small>${esc(nombrePos(x.posicion))}${x.respondido&&x.estado!=='pendiente'?' · '+horaHM(Date.parse(x.respondido)):''}${x.motivo&&x.estado==='rechazado'?' · «'+esc(x.motivo)+'»':''}${x.estado==='pendiente'?(x.notificado?' · avisado en su teléfono':x.push?'':' · no tiene la app: envíale por WhatsApp'):''}</small></div>
+        <div class="acc"><span class="rs-e ${x.estado}">${{pendiente:'Sin responder',confirmado:'Confirmó',rechazado:'No puede'}[x.estado]}</span>
+        ${x.telefono&&x.estado!=='confirmado'?`<a class="btn btn-ghost btn-sm" target="_blank" rel="noopener" href="${esc(waLink(x.telefono,msg(x)))}">WhatsApp</a>`:''}
+        ${x.estado==='rechazado'||x.estado==='pendiente'&&vencida?`<button type="button" class="btn btn-green btn-sm" onclick="reemplazarConv('${c.id}','${x.id}')">Reemplazar</button>`:''}
+        ${x.estado!=='rechazado'?`<button type="button" class="btn btn-ghost btn-sm" onclick="quitarConv('${c.id}','${x.id}')">Quitar</button>`:''}</div></div>`).join('')}</div>`; }).join('');
+}
+// Modal: datos de la convocatoria, y motivo si alguien pasa del tope de 48 h
+function abrirConvocar(convId, sel){
+  const L=_disp.L||[], ids=sel||[..._disp.sel].filter(id=>L.some(p=>p.id===id)); if(!ids.length) return;
+  const cfg=getConfig(), c=convId&&(_conv.L||[]).find(x=>x.id===convId);
+  _conv.edit={convId:convId||null,ids,pos:esResponsable()?'linea':'',ent:c?c.hora_entrada:(cfg.horaInicio||'08:00'),sal:c?c.hora_salida:(cfg.horaFin||'17:00'),
+    lugar:c?c.lugar:'',cliente:c?c.cliente:'',supervisor:c?c.supervisor:(currentUser&&currentUser.nombre||''),nota:c?c.nota||'':'',motivo:''};
+  pintarConvocar(); showModal('modalConvocar');
+}
+function leerConvocar(){ const E=_conv.edit, v=id=>{ const e=document.getElementById(id); return e?e.value:null; };
+  [['cvEnt','ent'],['cvSal','sal'],['cvLugar','lugar'],['cvCliente','cliente'],['cvSup','supervisor'],['cvNota','nota'],['cvMotivo','motivo'],['cvPos','pos']].forEach(([id,k])=>{ const x=v(id); if(x!==null) E[k]=x; }); }
+function pintarConvocar(){
+  const E=_conv.edit, L=_disp.L||[], P=E.ids.map(id=>L.find(p=>p.id===id)).filter(Boolean), c=E.convId&&(_conv.L||[]).find(x=>x.id===E.convId);
+  const hc=horasConv(E.ent,E.sal), pasan=E.ent&&E.sal&&E.sal>E.ent?P.filter(p=>(+p.horas||0)+hc>TOPE_SEMANA):[];
+  const bod=(getConfig().bodegas||[]), cli=[...(S.clientes||[]).map(x=>x.nombre),...(S.lineasTipo||[]).map(t=>'Línea · '+t.nombre)];
+  const fmt=n=>(Math.round(n*10)/10).toString().replace('.',',');
+  document.getElementById('cvTitulo').textContent=(c?'Reemplazo para el ':'Convocar para el ')+fechaLarga(_disp.fecha);
+  document.getElementById('cvBody').innerHTML=(E.opciones?`<div class="field"><label for="cvRz">Reemplaza a ${esc(E.rzDe)} con</label><select id="cvRz" onchange="_conv.edit.ids=[this.value];pintarConvocar()">${E.opciones.map(p=>`<option value="${p.id}"${E.ids[0]===p.id?' selected':''}>${esc(p.nombre)} · ${(Math.round((+p.horas||0)*10)/10).toString().replace('.',',')} h</option>`).join('')}</select></div>`
+    :`<div class="asig-ttl">Personas (${P.length})</div><div class="chip-wrap">${P.map(p=>`<span class="chip selected">${esc(p.nombre)}</span>`).join('')}</div>`)+`
+    ${c?`<div class="li-sub">Entra a la convocatoria de las ${horaAmPm(c.hora_entrada)}${c.lugar?' en '+esc(c.lugar):''}, con los mismos datos.</div>`:`
+    <div class="field-row"><div class="field"><label for="cvEnt">Hora de entrada</label><input type="time" id="cvEnt" value="${esc(E.ent)}" onchange="leerConvocar();pintarConvocar()"></div>
+      <div class="field"><label for="cvSal">Salida estimada</label><input type="time" id="cvSal" value="${esc(E.sal)}" onchange="leerConvocar();pintarConvocar()"></div></div>
+    <div class="li-sub">${fmt(hc)} h pagadas${E.sal>(getConfig().horaFin||'17:00')?' · sobretiempo desde las '+horaAmPm(getConfig().horaFin||'17:00')+': queda en el plan del turno':''}.</div>
+    <div class="field"><label for="cvLugar">Lugar</label><input id="cvLugar" list="cvLugares" maxlength="80" placeholder="Bodega" value="${esc(E.lugar)}"><datalist id="cvLugares">${bod.map(b=>`<option value="${esc(b)}">`).join('')}</datalist></div>
+    <div class="field"><label for="cvPos">Posición</label><select id="cvPos"${esResponsable()?' disabled':''}><option value="">Según su posición</option>${posicionesCand().map(x=>`<option value="${x.id}"${E.pos===x.id?' selected':''}>${esc(x.nombre)}</option>`).join('')}</select></div>
+    <div class="field"><label for="cvCliente">Cliente o línea</label><input id="cvCliente" list="cvClientes" maxlength="80" value="${esc(E.cliente)}"><datalist id="cvClientes">${cli.map(b=>`<option value="${esc(b)}">`).join('')}</datalist></div>
+    <div class="field"><label for="cvSup">Supervisor a cargo</label><input id="cvSup" maxlength="80" value="${esc(E.supervisor)}"></div>
+    <div class="field"><label for="cvNota">Nota</label><input id="cvNota" maxlength="300" placeholder="Qué traer, por dónde entrar…" value="${esc(E.nota)}"></div>`}
+    ${pasan.length?`<div class="dsp-ley" style="border-left-color:#E53E3E"><b>Pasan del tope de ${TOPE_SEMANA} h en la semana:</b><br>${pasan.map(p=>`${esc(p.nombre)}: lleva ${fmt(+p.horas||0)} h, quedaría en ${fmt((+p.horas||0)+hc)} h`).join('<br>')}</div>
+      <div class="field"><label for="cvMotivo">Motivo para convocarlos de todos modos (obligatorio)</label><input id="cvMotivo" maxlength="300" value="${esc(E.motivo)}"></div>
+      <div class="li-sub">El motivo queda registrado con tu nombre en la convocatoria.</div>`:''}
+    <div class="li-sub">${c?'':'Deben confirmar antes de las 6:00 p. m. del día anterior. '}Les llega el aviso al teléfono si tienen la app; a los demás, envíaselo por WhatsApp desde la convocatoria.</div>
+    <button type="button" class="btn btn-green btn-full" onclick="guardarConvocar()">${pasan.length?'Convocar con motivo':'Convocar y avisar'}</button>
+    ${pasan.length?`<button type="button" class="btn btn-ghost btn-full" onclick="_conv.edit.ids=_conv.edit.ids.filter(id=>!${JSON.stringify(pasan.map(p=>p.id)).replace(/"/g,"'")}.includes(id));if(!_conv.edit.ids.length)hideModal('modalConvocar');else pintarConvocar()">Quitarlos de la convocatoria</button>`:''}`;
+}
+async function guardarConvocar(){
+  leerConvocar(); const E=_conv.edit;
+  if(!E.convId&&!(E.ent&&E.sal&&E.sal>E.ent)){ showToast('Revisa la hora de entrada y la de salida','error'); return; }
+  const btn=document.querySelector('#cvBody .btn-green'); if(btn) btn.disabled=true;
+  try{
+    const r=await rpc('ch_convocar',{p_token:SESSION.token,p_key:STATE_KEY,p_conv:E.convId?{id:E.convId}:{fecha:_disp.fecha,hora_entrada:E.ent,hora_salida:E.sal,lugar:E.lugar,cliente:E.cliente,supervisor:E.supervisor,nota:E.nota},
+      p_personas:E.ids.map(id=>({id,posicion:E.pos||''})),p_motivo_tope:E.motivo||null});
+    let enviados=0; try{ const pr=await funcionPush({accion:'convocar',token:SESSION.token,key:STATE_KEY,convId:r.id}); enviados=(pr&&pr.enviados)||0; }catch(e){ console.warn('Aviso de la convocatoria:',e); }
+    hideModal('modalConvocar'); _disp.sel.clear();
+    showToast(r.personas+' convocado'+(r.personas===1?'':'s')+(enviados?'; '+enviados+' recibieron el aviso en el teléfono':'')+(enviados<r.personas?'. A los demás envíales la convocatoria por WhatsApp.':''),'success');
+    await revisarConvocatorias(); pintarDisp();
+  }catch(e){ const m=e.message||'';
+    showToast(/TOPE/.test(m)?'Escribe el motivo: '+m.replace(/^.*TOPE:\s*/,'')+' pasan del tope de '+TOPE_SEMANA+' h':/YA_CONVOCADO/.test(m)?'Ya está convocado ese día: '+m.replace(/^.*YA_CONVOCADO:\s*/,''):/SOLO_LINEA/.test(m)?'Solo puedes convocar personal de línea':'No se convocó: '+m,'error');
+    if(btn) btn.disabled=false; }
+}
+function reemplazarConv(convId,pid){
+  const c=(_conv.L||[]).find(x=>x.id===convId), x=c&&c.personas.find(y=>y.id===pid); if(!c||!x) return;
+  _disp.fecha=c.fecha; const usados=new Set(c.personas.filter(y=>y.estado!=='quitado').map(y=>y.id)), conv=convocadosDe(c.fecha);
+  const libres=(_disp.L||[]).filter(p=>p.disponible===true&&!usados.has(p.id)&&!conv[p.id]&&posDe(p).includes(x.posicion)).sort((a,b)=>(+b.horas||0)-(+a.horas||0));
+  if(!libres.length){ showToast('No hay más disponibles de '+nombrePos(x.posicion)+' ese día. Pregúntale a quien no ha respondido.','info'); return; }
+  abrirConvocar(convId,[libres[0].id]); Object.assign(_conv.edit,{pos:x.posicion,opciones:libres,rzDe:x.nombre}); pintarConvocar();
+}
+async function quitarConv(convId,pid){
+  const c=(_conv.L||[]).find(x=>x.id===convId), x=c&&c.personas.find(y=>y.id===pid); if(!x||!confirm('¿Quitar a '+x.nombre+' de la convocatoria? Si ya confirmó, avísale.')) return;
+  try{ await rpc('ch_conv_quitar',{p_token:SESSION.token,p_key:STATE_KEY,p_conv:convId,p_persona:pid}); await revisarConvocatorias(); pintarDisp(); showToast('Quitado de la convocatoria'); }
+  catch(e){ showToast('No se quitó: '+e.message,'error'); }
+}
+// Lado del personal: sus convocatorias con Confirmo / No puedo, y activar los avisos en su teléfono
+function htmlMisConv(D){
+  const C=(D.convocatorias||[]); if(!C.length) return '<div class="li-sub">Cuando un supervisor te convoque, aparecerá aquí.</div>';
+  const fila=(k,v)=>v?`<div class="cv-row"><span>${k}</span><b>${esc(v)}</b></div>`:'';
+  return C.map(c=>`<div class="cv-card"${c.estado==='rechazado'?' style="border-color:var(--b2)"':''}>
+      ${fila('Día',fechaLarga(c.fecha))}${fila('Hora de entrada',horaAmPm(c.hora_entrada))}${fila('Salida estimada',horaAmPm(c.hora_salida))}
+      ${fila('Lugar',c.lugar)}${fila('Posición',nombrePos(c.posicion))}${fila('Cliente o línea',c.cliente)}${fila('Supervisor a cargo',c.supervisor)}${fila('Nota',c.nota)}
+      <div class="cv-row"><span>Tu respuesta</span><b class="rs-e ${c.estado}">${{pendiente:'Sin responder',confirmado:'Confirmaste',rechazado:'Dijiste que no puedes'}[c.estado]}</b></div></div>
+    ${c.estado==='pendiente'?`<div class="li-sub">Responde antes del <b>${esc(limiteTxt(c.limite))}</b>.</div>`:''}
+    <div style="display:flex;gap:8px">${c.estado!=='confirmado'?`<button type="button" class="btn btn-green rg-big" style="flex:1;justify-content:center" onclick="responderConv('${c.id}',true)"${_rg.ocupado?' disabled':''}>Confirmo</button>`:''}
+      ${c.estado!=='rechazado'?`<button type="button" class="btn btn-ghost rg-big" style="flex:1;justify-content:center;color:#E53E3E;border-color:#E53E3E" onclick="responderConv('${c.id}',false)"${_rg.ocupado?' disabled':''}>No puedo</button>`:''}</div>`).join('');
+}
+async function responderConv(id,si){
+  if(!_rg.ses||_rg.ocupado) return; let motivo=null;
+  if(!si){ motivo=prompt('¿Por qué no puedes? (opcional, lo verá el supervisor)')||''; }
+  _rg.ocupado=true; _rg.err='';
+  try{ _rg.disp=await rpc('ch_responder_convocatoria',{p_token:_rg.ses.token,p_conv:id,p_confirma:si,p_motivo:motivo}); showToast(si?'Confirmado. Te esperamos.':'Listo, le avisamos al supervisor.',si?'success':'info'); }
+  catch(e){ if(/SESION/.test(e.message)){ _rg.ocupado=false; return cargarMiDisp(); } _rg.err=/FECHA/.test(e.message)?'Esa convocatoria ya pasó.':rgError(e); }
+  _rg.ocupado=false; renderRG();
+}
+async function activarAvisosPersonal(){
+  if(!_rg.ses) return;
+  try{ if(!pushSoportado()){ showToast('Este teléfono no recibe avisos. En iPhone, instala la app y ábrela desde su ícono.','info'); return; }
+    const perm=await Notification.requestPermission(); if(perm!=='granted'){ showToast('Permite las notificaciones para recibir tus convocatorias','info'); return; }
+    const reg=await navigator.serviceWorker.ready; let sub=await reg.pushManager.getSubscription();
+    if(!sub){ const {publicKey}=await funcionPush({accion:'clave'}); sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64aBytes(publicKey)}); }
+    const j=sub.toJSON(); await rpc('ch_personal_push',{p_token:_rg.ses.token,p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth});
+    showToast('Listo: tus convocatorias te llegarán a este teléfono'); await cargarMiDisp();
+  }catch(e){ showToast('No se pudieron activar los avisos: '+e.message,'error'); }
 }
 
 // ── Candidatos (supervisores y administrador) ──
@@ -3052,6 +3250,10 @@ const AVISOS_CAT=[
     ['tur_reap','Solicitud de reapertura de un turno','Para aprobarla o rechazarla en Reportes → Histórico de turnos'],
     ['per_alta','Personal de contingente registrado','Cuando un supervisor da de alta a alguien nuevo'],
   ]},
+  {g:'Convocatoria del personal',items:[
+    ['conv_no','Un convocado dice que no puede','Con los disponibles de esa posición para reemplazarlo'],
+    ['conv_sin','Convocados sin confirmar a la hora límite','A las 6:00 p. m. del día anterior'],
+  ]},
   {g:'Pedidos de clientes',solo:()=>pedidosOn(),items:[
     ['ped_nuevo','Pedido de personal de un cliente','Qué empresa, para qué día y cuántas personas'],
     ['ped_cancel','Pedido cancelado por el cliente'],
@@ -3069,8 +3271,8 @@ const AVISOS_DEF={
 };
 // Avisos obligatorios por perfil: los del uso correcto del turno (no se pueden apagar)
 // El uso correcto de la app depende de supervisores y del encargado de la línea: sus avisos de operación no se apagan.
-const OBLIG_TURNO=['tur_sin_abrir','tur_libre','tur_larga','tur_pend','tur_sobre_fin','tur_sin_cerrar','tur_cierre_sin_marca'];
-const OBLIG_LINEA=['tur_sin_abrir','lin_paro','lin_insumo','lin_riesgo','lin_sin_registro','lin_sin_cerrar','tur_cierre_sin_marca'];
+const OBLIG_TURNO=['tur_sin_abrir','tur_libre','tur_larga','tur_pend','tur_sobre_fin','tur_sin_cerrar','tur_cierre_sin_marca','conv_no','conv_sin'];
+const OBLIG_LINEA=['tur_sin_abrir','lin_paro','lin_insumo','lin_riesgo','lin_sin_registro','lin_sin_cerrar','tur_cierre_sin_marca','conv_no','conv_sin'];
 const AVISOS_OBLIG={
   admin:[...new Set([...OBLIG_TURNO,...OBLIG_LINEA])],
   supervisor:[...new Set([...OBLIG_TURNO,...OBLIG_LINEA])],
@@ -3160,7 +3362,7 @@ function avisarUnaVez(key, titulo, cuerpo, data, evento){
   if(!_avisosApp.some(a=>a.key===key)){ _avisosApp.push({key,titulo,cuerpo,data}); pintarAvisosApp(); }
   emitirAviso(evento,key,titulo,cuerpo,data);
 }
-const ACCION_AVISO={cerrar:'Cerrar turno',abrir:'Abrir turno',avisos:'Activar avisos',libre:'Asignar tarea',larga:'Ver tarea',pend:'Poner cantidad',linea:'Ver línea',sobre:'Sobretiempo'};
+const ACCION_AVISO={convocatoria:'Ver convocatoria',cerrar:'Cerrar turno',abrir:'Abrir turno',avisos:'Activar avisos',libre:'Asignar tarea',larga:'Ver tarea',pend:'Poner cantidad',linea:'Ver línea',sobre:'Sobretiempo'};
 // Las personas sin tarea se agrupan en una sola tarjeta; como máximo 3 tarjetas a la vez
 let _avisosVista=[];
 function pintarAvisosApp(){
@@ -3186,6 +3388,7 @@ function tocarAviso(i){ const v=quitarVista(i); if(v) manejarAviso(v.data); }
 // Lleva a la acción de cada aviso (desde la tarjeta o desde la notificación del sistema)
 function manejarAviso(data){
   if(!data||!data.accion) return;
+  if(data.accion==='convocatoria'){ if(currentUser&&['admin','supervisor','responsable'].includes(currentUser.rol)) abrirDispFecha(data.fecha); else regInicio(); return; }
   if(data.accion==='avisos'){ abrirAvisos(); return; }
   if(data.accion==='pedido'){ setNav('pedidos'); return; }
   if(data.accion==='cobros'){ setNav('cobros'); return; }
@@ -3338,7 +3541,7 @@ var CATS=[
     ['ins:personal','Personal',()=>currentUser.rol==='admin'],
     ['ins:asistencia','Asistencia y horas',()=>currentUser.rol==='admin'],
     ['ins:candidatos','Candidatos',()=>['admin','supervisor'].includes(currentUser.rol),()=>candidatosPorRevisar()],
-    ['ins:disponibilidad','Disponibilidad',()=>['admin','supervisor'].includes(currentUser.rol)],
+    ['ins:disponibilidad','Disponibilidad y convocatoria',()=>['admin','supervisor','responsable'].includes(currentUser.rol),()=>convPendientesAviso()],
     ['planilla','Planilla',()=>facturacionOn()&&['admin','supervisor'].includes(currentUser.rol)],
     ['contingente','Dar de alta personal →',()=>currentUser.rol==='supervisor',null,()=>altaContingente()],
     ['marcaje','Marcaje en esta tablet →',()=>['admin','supervisor'].includes(currentUser.rol),null,()=>activarKiosco()]]},
@@ -3413,7 +3616,7 @@ function pintarMenu(){
 function esResponsable(){ return !!currentUser&&currentUser.rol==='responsable'; }
 function esCliente(){ return !!currentUser&&currentUser.rol==='cliente'; }
 function setNav(nav){
-  if(esResponsable()&&nav!=='lineas') nav='lineas';
+  if(esResponsable()&&nav!=='lineas'&&!(nav==='insights'&&_insSec==='disponibilidad')) nav='lineas';
   if(esCliente()&&!((['proformas','tarifario','estado','cotizaciones'].includes(nav)&&facturacionOn())||(nav==='miturno'&&marcajeClienteOn()))) nav=marcajeClienteOn()?'miturno':'pedidos';
   if(nav==='pedidos'&&!pedidosOn()) nav='supervisor';
   const navCob=['planilla','cobros','tarifas','proformas','tarifario','estado','cotizaciones'].includes(nav);
@@ -7227,7 +7430,7 @@ function renderInsights(){
     <div class="sec-body" id="candBox">${htmlCandidatos()}</div></div>`;
 
   corte('disponibilidad');
-  if(['admin','supervisor'].includes(currentUser?.rol)) h+=`<div class="sec"><div class="sec-hdr"><div class="sec-hdr-left"><div class="sec-accent"></div><span class="sec-title">Disponibilidad</span></div>
+  if(['admin','supervisor','responsable'].includes(currentUser?.rol)) h+=`<div class="sec"><div class="sec-hdr"><div class="sec-hdr-left"><div class="sec-accent"></div><span class="sec-title">Disponibilidad y convocatoria</span></div>
     <div class="sec-hdr-actions"><button class="btn btn-ghost btn-sm" onclick="abrirLinkRegistro()">Link para el personal</button></div></div>
     <div class="sec-body" id="dispBox">${htmlDispTablero()}</div></div>`;
 
