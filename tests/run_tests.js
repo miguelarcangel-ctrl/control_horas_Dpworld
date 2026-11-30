@@ -1852,6 +1852,74 @@ async function newPage(browser, opts = {}) {
   ok(tbd.filtro, 'Disponibilidad · tablero: filtro por posición');
   await rg.page.screenshot({ path: SHOTS + '/14_disponibilidad_tablero.png' });
   ok(rg.errors.length === 0, 'Candidatos sin errores JS (' + rg.errors.join(' | ') + ')');
+  // 15) Convocatoria: convocar desde el tablero, tope de 48 h con motivo, confirmar / no puedo, avisos y reemplazo
+  const ccv = await rg.page.evaluate(async () => {
+    const SRV = window.__SRV, hoy = hoyStr(), man = fechaMenos(hoy, -1), maria = SRV.personal.find(x => x.cedula === '8-912-1457');
+    SRV.personal.push({ key: 'ctrl_horas_test', id: 'pPedro', nombre: 'Pedro Reemplazo', cedula: '7-1-3', puesto_def: 'operador', posiciones: ['operador'], activo: true });
+    SRV.disp.push({ key: 'ctrl_horas_test', persona_id: 'pPedro', fecha: man, disponible: true, nota: null });
+    SRV.subsPd = [{ endpoint: 'https://push/maria', persona_id: maria.id }];
+    _disp.fecha = man; _disp.L = null; await cargarDispTablero(); const r = {};
+    r.ck = document.querySelectorAll('#dispBox .tb-ck').length;
+    selConv('pVieja'); selConv(maria.id); r.barra = /Convocar a 2/.test(document.getElementById('dispBox').textContent);
+    abrirConvocar(); await new Promise(z => setTimeout(z, 200));
+    document.getElementById('cvEnt').value = '08:00'; document.getElementById('cvSal').value = '21:00'; leerConvocar(); pintarConvocar();
+    document.getElementById('cvLugar').value = 'Bodega 1 CLP'; document.getElementById('cvCliente').value = 'CERNAC'; document.getElementById('cvNota').value = 'Traer botas';
+    const body = document.getElementById('cvBody').textContent; r.tope = /Pasan del tope de 48 h/.test(body) && /Vieja Conocida: lleva 45 h, quedaría en 57 h/.test(body) && !/María Fernanda Castillo: lleva/.test(body);
+    await guardarConvocar(); r.sinMotivo = (SRV.convs || []).length;
+    document.getElementById('cvMotivo').value = 'Descarga urgente de 6 contenedores'; await guardarConvocar(); await new Promise(z => setTimeout(z, 300));
+    const c = SRV.convs[0]; r.conv = c && { n: c.personas.length, motivo: c.tope_motivo, lugar: c.lugar, cliente: c.cliente, sal: c.hora_salida, notifMaria: !!c.personas.find(x => x.id === maria.id).notificado, notifVieja: !!c.personas.find(x => x.id === 'pVieja').notificado };
+    r.pushConv = SRV.push.some(x => x.body && x.body.accion === 'convocar');
+    const plan = (S.turnosProgramados || []).find(p => p.fecha === man && p.estado === 'programado');
+    r.plan = plan && { per: plan.personas.map(x => x.pid).sort().join(), sobre: plan.sobre && plan.sobre.hasta, sobreP: plan.sobre && plan.sobre.personas.length };
+    r.convocado = /Convocado · sin confirmar/.test(document.getElementById('dispBox').textContent) && /Convocatorias de este día · 1/.test(document.getElementById('dispBox').textContent);
+    let dup = ''; try { await rpc('ch_convocar', { p_token: SESSION.token, p_key: STATE_KEY, p_conv: { fecha: man, hora_entrada: '08:00', hora_salida: '17:00' }, p_personas: [{ id: 'pVieja' }], p_motivo_tope: 'x' }); } catch (e) { dup = e.message; } r.dup = dup;
+    // el encargado de línea solo convoca personal de línea
+    SRV.users.push({ id: 'u3', username: 'resp', nombre: 'Encargado Línea', rol: 'responsable', pass: 'secreto3', activo: true });
+    const tr = (await window.supabase.createClient().rpc('ch_login', { p_username: 'resp', p_pass: 'secreto3' })).data.token;
+    let sl = ''; try { await rpc('ch_convocar', { p_token: tr, p_key: STATE_KEY, p_conv: { fecha: man, hora_entrada: '08:00', hora_salida: '17:00' }, p_personas: [{ id: 'pPedro' }] }); } catch (e) { sl = e.message; } r.soloLinea = sl;
+    r.oblig = ['admin', 'supervisor', 'responsable'].every(rol => avisoObligatorio(rol, 'conv_no') && avisoObligatorio(rol, 'conv_sin'));
+    return r; });
+  ok(ccv.ck >= 2 && ccv.barra, 'Convocatoria: se marca a los disponibles y aparece «Convocar a 2»');
+  ok(ccv.tope && ccv.sinMotivo === 0, 'Convocatoria: avisa quién pasa de 48 h y sin motivo no convoca');
+  ok(ccv.conv && ccv.conv.n === 2 && /contenedores/.test(ccv.conv.motivo) && ccv.conv.lugar === 'Bodega 1 CLP' && ccv.conv.cliente === 'CERNAC' && ccv.conv.sal === '21:00', 'Convocatoria: con el motivo queda guardada con sus datos (' + JSON.stringify(ccv.conv) + ')');
+  ok(ccv.pushConv && ccv.conv.notifMaria && !ccv.conv.notifVieja, 'Convocatoria: el aviso le llega a quien tiene la app; los demás quedan para WhatsApp');
+  ok(ccv.plan && ccv.plan.per.split(',').length === 2 && ccv.plan.sobre === '21:00' && ccv.plan.sobreP === 2, 'Convocatoria: los convocados quedan en el plan del turno con el sobretiempo (' + JSON.stringify(ccv.plan) + ')');
+  ok(ccv.convocado, 'Convocatoria: el tablero muestra la convocatoria del día y a los convocados');
+  ok(/YA_CONVOCADO/.test(ccv.dup), 'Convocatoria: no se convoca dos veces a la misma persona el mismo día');
+  ok(/SOLO_LINEA/.test(ccv.soloLinea), 'Convocatoria: el encargado de línea solo convoca personal de línea');
+  ok(ccv.oblig, 'Convocatoria: los avisos «no puede» y «sin confirmar» son obligatorios para administrador, supervisor y encargado de línea');
+  await rg.page.screenshot({ path: SHOTS + '/15_convocatoria_tablero.png' });
+  // La persona responde desde su disponibilidad
+  const cpr = await rg.page.evaluate(async () => {
+    const SRV = window.__SRV, sesSup = SESSION; window.prompt = () => 'Cita médica';
+    regInicio(); document.getElementById('rg_ced').value = '8-912-1457'; await rgConsultar();
+    const txt = document.getElementById('regApp').textContent, r = { ve: /Mis convocatorias/.test(txt) && /Bodega 1 CLP/.test(txt) && /Traer botas/.test(txt) && /9:00 p\. m\./.test(txt) && /Confirmo/.test(txt), push: !/Recibir mis convocatorias/.test(txt) };
+    const cid = SRV.convs[0].id; await responderConv(cid, true); r.conf = SRV.convs[0].personas.find(x => x.nombre.startsWith('María')).estado;
+    await responderConv(cid, false); const m = SRV.convs[0].personas.find(x => x.nombre.startsWith('María')); r.no = m.estado + ':' + m.motivo;
+    rgSalir(); return r; });
+  ok(cpr.ve && cpr.push, 'Convocatoria · personal: ve su convocatoria con hora, lugar, nota y salida estimada');
+  ok(cpr.conf === 'confirmado' && cpr.no === 'rechazado:Cita médica', 'Convocatoria · personal: confirma o dice que no puede (con motivo)');
+  const cav = await rg.page.evaluate(async () => {
+    const SRV = window.__SRV, man = fechaMenos(hoyStr(), -1), r = {};
+    _conv.disp = {}; await revisarConvocatorias(); const ev = SRV.push.filter(x => x.body && x.body.evento === 'conv_no');
+    r.aviso = ev.length === 1 && /no puede/.test(ev[0].body.titulo) && /Pedro Reemplazo/.test(ev[0].body.cuerpo) && /Cita médica/.test(ev[0].body.cuerpo);
+    r.app = _avisosApp.some(a => /^conv_no\|/.test(a.key)); r.badge = convPendientesAviso();
+    const plan = S.turnosProgramados.find(p => p.fecha === man && p.estado === 'programado'); r.planSinMaria = plan.personas.length === 1;
+    // Reemplazo: Pedro entra a la misma convocatoria
+    _disp.fecha = man; _disp.L = null; await cargarDispTablero(); const c = SRV.convs[0], mid = c.personas.find(x => x.nombre.startsWith('María')).id;
+    reemplazarConv(c.id, mid); await new Promise(z => setTimeout(z, 200)); r.rz = /Reemplaza a María Fernanda Castillo con/.test(document.getElementById('cvBody').textContent);
+    await guardarConvocar(); await new Promise(z => setTimeout(z, 300));
+    r.pedro = !!c.personas.find(x => x.id === 'pPedro' && x.estado === 'pendiente'); r.badge2 = convPendientesAviso();
+    r.plan2 = S.turnosProgramados.find(p => p.fecha === man && p.estado === 'programado').personas.map(x => x.pid).includes('pPedro');
+    // Hora límite vencida con pendientes: aviso «sin confirmar»
+    c.limite = new Date(Date.now() - 60000).toISOString(); await revisarConvocatorias();
+    r.sin = SRV.push.some(x => x.body && x.body.evento === 'conv_sin' && /sin confirmar/.test(x.body.titulo));
+    return r; });
+  ok(cav.aviso && cav.app && cav.badge === 1, 'Convocatoria: si alguien no puede, aviso al supervisor con los disponibles de esa posición');
+  ok(cav.planSinMaria, 'Convocatoria: quien no puede sale del plan del turno');
+  ok(cav.rz && cav.pedro && cav.badge2 === 0 && cav.plan2, 'Convocatoria: el reemplazo entra a la misma convocatoria y al plan; el aviso queda resuelto');
+  ok(cav.sin, 'Convocatoria: a la hora límite, aviso de los que no han confirmado');
+  ok(rg.errors.length === 0, 'Convocatoria sin errores JS (' + rg.errors.join(' | ') + ')');
   await rg.ctx.close();
 
   await browser.close();
