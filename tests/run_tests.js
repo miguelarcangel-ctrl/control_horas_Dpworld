@@ -1768,12 +1768,12 @@ async function newPage(browser, opts = {}) {
   await rg.page.screenshot({ path: SHOTS + '/13_registro.png' });
   // misma cédula: ve el estado; cédula del personal: lo enlaza
   const est = await rg.page.evaluate(async () => { regInicio(); document.getElementById('rg_ced').value = ' 8-912-1457 '; await rgConsultar(); const a = _rg.paso + ':' + _rg.estado;
-    regInicio(); document.getElementById('rg_ced').value = '8-111-222'; await rgConsultar(); const b = _rg.paso + ':' + _rg.estado + ':' + /Ya estás en nuestro personal/.test(document.getElementById('regApp').textContent);
+    regInicio(); document.getElementById('rg_ced').value = '8-111-222'; await rgConsultar(); const b = _rg.paso + ':' + _rg.estado + ':' + /Completar mis datos/.test(document.getElementById('regApp').textContent); rgSalir();
     await rpc('ch_registro_enviar', { p_key: STATE_KEY, p_cedula: '8-111-222', p_datos: { nombre: 'Vieja Conocida', telefono: '66001122', zona: 'Panamá', consentimiento: true, previo: ['dpworld', 'x'], equipos: ['reach', 'avion'] } });
     let sinCons = ''; try { await rpc('ch_registro_enviar', { p_key: STATE_KEY, p_cedula: '9-999-999', p_datos: { nombre: 'Sin Permiso', telefono: '66001122' } }); } catch (e) { sinCons = e.message; }
     return { a, b, sinCons, n: window.__SRV.registros.length, vieja: window.__SRV.registros.find(r => r.nombre === 'Vieja Conocida') }; });
   ok(est.a === 'estado:revision', 'Registro: con la misma cédula ve que su registro está en revisión');
-  ok(est.b === 'datos:personal:true', 'Registro: quien ya está en el personal puede completar sus datos');
+  ok(est.b === 'disp:personal:true', 'Registro: quien ya está en el personal entra a su disponibilidad y puede completar sus datos');
   ok(est.vieja && est.vieja.persona_id === 'pVieja' && est.vieja.datos.equipos.join() === 'reach' && est.vieja.datos.previo.join() === 'dpworld', 'Registro: se enlaza con el personal por la cédula y solo guarda respuestas de la lista');
   ok(/CONSENTIMIENTO/.test(est.sinCons) && est.n === 2, 'Registro: el servidor rechaza un registro sin consentimiento');
   ok(rg.errors.length === 0, 'Registro sin errores JS (' + rg.errors.join(' | ') + ')');
@@ -1796,13 +1796,61 @@ async function newPage(browser, opts = {}) {
   ok(ap.sinPos === 'nuevo', 'Candidatos: no se aprueba sin posiciones');
   ok(ap.r.estado === 'aprobado' && ap.p && ap.p.activo && ap.p.puesto_def === 'operador' && ap.p.posiciones.join() === 'operador,ag' && ap.p.cedula === '8-912-1457', 'Candidatos: al aprobar queda en el personal con sus posiciones y su cédula');
   ok(ap.wa, 'Candidatos: después de aprobar ofrece avisarle por WhatsApp');
-  const tras = await rg.page.evaluate(async () => { hideModal('modalCandidato'); regInicio(); document.getElementById('rg_ced').value = '8-912-1457'; await rgConsultar(); const e = _rg.estado; rgSalir();
+  const tras = await rg.page.evaluate(async () => { hideModal('modalCandidato'); regInicio(); document.getElementById('rg_ced').value = '8-912-1457'; await rgConsultar(); const e = _rg.estado + ':' + _rg.paso; rgSalir();
     abrirLinkRegistro(); const link = document.getElementById('rgLink').value, qr = !!document.querySelector('#rgQr canvas,#rgQr img,#rgQr table'); hideModal('modalLinkRegistro');
     let borrar = ''; try { await rpc('ch_registro_borrar', { p_token: SESSION.token, p_key: STATE_KEY, p_id: _cand.L[0].id }); } catch (x) { borrar = x.message; }
     return { e, link, qr, borrar }; });
-  ok(tras.e === 'aprobado', 'Registro: después de aprobar, la persona ve que está aprobada');
+  ok(tras.e === 'personal:disp', 'Registro: después de aprobar, la persona entra con su cédula a su disponibilidad');
   ok(/\?registro/.test(tras.link), 'Candidatos: el link de registro se puede copiar (' + tras.link + ')');
   ok(/PERMISO/.test(tras.borrar), 'Candidatos: solo el administrador borra datos de un registro');
+  // 14) Disponibilidad: la persona aprobada marca sus días; el supervisor ve el tablero
+  const dp = await rg.page.evaluate(async () => {
+    const SRV = window.__SRV, hoy = hoyStr(), man = fechaMenos(hoy, -1), pas = fechaMenos(hoy, -2);
+    SRV.ahoraMs = new Date(hoy + 'T10:00:00').getTime();
+    regInicio(); document.getElementById('rg_ced').value = '8-912-1457'; await rgConsultar();
+    const r = { paso: _rg.paso, pos: /Operador/.test(document.getElementById('regApp').textContent) && /Ayudante general/.test(document.getElementById('regApp').textContent),
+      ley: /no es una convocatoria/.test(document.getElementById('regApp').textContent), dias: (_rg.disp.dias || []).length, primero: _rg.disp.dias[0].fecha === man,
+      guardada: !!localStorage.getItem(PD_KEY) };
+    await marcarMiDia(man, true); await marcarMiDia(pas, false); await marcarMiDia(man, true, 'solo hasta las 5');
+    r.srv = SRV.disp.map(x => x.fecha + ':' + x.disponible + ':' + (x.nota || '')).sort();
+    // vuelve a entrar sin escribir la cédula (sesión guardada en el teléfono)
+    mostrarRG(false); regInicio(); await new Promise(z => setTimeout(z, 100)); r.directo = _rg.paso === 'disp';
+    // después de las 2:00 p. m. ya no se marca mañana
+    SRV.ahoraMs = new Date(hoy + 'T15:00:00').getTime(); await cargarMiDisp();
+    r.cerrado = !!document.querySelector('#regApp .dsp-dia.cerrado button[disabled]');
+    let e = ''; try { await rpc('ch_marcar_disponibilidad', { p_token: _rg.ses.token, p_fecha: man, p_disponible: false }); } catch (x) { e = x.message; } r.errCerrado = e;
+    await marcarMiDia(pas, null); r.borrado = !SRV.disp.some(x => x.fecha === pas);
+    SRV.ahoraMs = null; rgSalir(); r.salio = !localStorage.getItem(PD_KEY);
+    return r; });
+  ok(dp.paso === 'disp' && dp.pos && dp.ley && dp.guardada, 'Disponibilidad: la persona aprobada entra con su cédula, ve sus posiciones y la leyenda');
+  ok(dp.dias === 7 && dp.primero, 'Disponibilidad: muestra los próximos 7 días desde mañana');
+  ok(dp.srv.some(x => /:true:solo hasta las 5$/.test(x)) && dp.srv.some(x => /:false:$/.test(x)), 'Disponibilidad: guarda Sí con nota y No por día (' + dp.srv.join(' | ') + ')');
+  ok(dp.directo, 'Disponibilidad: en el mismo teléfono vuelve a entrar sin escribir la cédula');
+  ok(dp.cerrado && /CERRADO/.test(dp.errCerrado), 'Disponibilidad: después de las 2:00 p. m. ya no se puede marcar mañana');
+  ok(dp.borrado && dp.salio, 'Disponibilidad: tocar otra vez quita la respuesta; Salir olvida la sesión');
+  const tbd = await rg.page.evaluate(async () => {
+    const SRV = window.__SRV, hoy = hoyStr(), man = fechaMenos(hoy, -1), mar = SRV.personal.find(x => x.cedula === '8-912-1457');
+    // Vieja Conocida: disponible y con 45 h en la semana; otra persona sin responder
+    SRV.disp.push({ key: 'ctrl_horas_test', persona_id: 'pVieja', fecha: man, disponible: true, nota: null });
+    const lun = new Date(man + 'T12:00:00'); lun.setDate(lun.getDate() - ((lun.getDay() + 6) % 7));
+    for (let i = 0; i < 4; i++) { const d = new Date(lun); d.setDate(d.getDate() + i); const f = fechaLocal(d);
+      SRV.marcas.push({ id: 950 + 2 * i, key: 'ctrl_horas_test', persona_id: 'pVieja', nombre: 'Vieja Conocida', fecha: f, tipo: 'entrada', ts: new Date(f + 'T07:00:00').toISOString(), anulado: false },
+        { id: 951 + 2 * i, key: 'ctrl_horas_test', persona_id: 'pVieja', nombre: 'Vieja Conocida', fecha: f, tipo: 'salida', ts: new Date(f + 'T18:15:00').toISOString(), anulado: false }); }
+    SRV.personal.push({ key: 'ctrl_horas_test', id: 'pSin', nombre: 'Zoila Sinresponder', cedula: '7-1-1', puesto_def: 'ag', activo: true });
+    SRV.personal.push({ key: 'ctrl_horas_test', id: 'pSup', nombre: 'Supervisor Fijo', cedula: '7-1-2', puesto_def: 'supervisor', activo: true });
+    abrirSeccion('disponibilidad'); await new Promise(z => setTimeout(z, 400)); await cargarDispTablero();
+    const box = document.getElementById('dispBox'), txt = box.textContent, filas = [...box.querySelectorAll('.tb-p')];
+    const disp = filas.filter(f => !f.classList.contains('no') && !f.classList.contains('sr')).map(f => f.querySelector('b').textContent);
+    const r = { disp, mar: !!mar, sr: /Sin responder · /.test(txt) && /Zoila Sinresponder/.test(txt), sinSup: !/Supervisor Fijo/.test(txt), nota: /solo hasta las 5/.test(txt),
+      roja: !!filas.find(f => /Vieja/.test(f.textContent) && f.querySelector('.tb-h.rojo')), cierra: /cierra a las 2:00 p\. m\./.test(txt) };
+    _disp.pos = 'ag'; box.innerHTML = htmlDispTablero(); r.filtro = /Zoila/.test(box.textContent) && !/Vieja Conocida/.test(box.textContent); _disp.pos = ''; box.innerHTML = htmlDispTablero();
+    return r; });
+  const viejaPrimero = tbd.disp[0] === 'Vieja Conocida';
+  ok(tbd.disp.includes('Vieja Conocida') && tbd.disp.includes('María Fernanda Castillo') && viejaPrimero, 'Disponibilidad · tablero: disponibles ordenados por horas de la semana (' + tbd.disp.join(', ') + ')');
+  ok(tbd.sr && tbd.sinSup && tbd.nota && tbd.cierra, 'Disponibilidad · tablero: sin responder, sin supervisores, con la nota y la hora de cierre');
+  ok(tbd.roja, 'Disponibilidad · tablero: en rojo quien está cerca del tope de 48 h');
+  ok(tbd.filtro, 'Disponibilidad · tablero: filtro por posición');
+  await rg.page.screenshot({ path: SHOTS + '/14_disponibilidad_tablero.png' });
   ok(rg.errors.length === 0, 'Candidatos sin errores JS (' + rg.errors.join(' | ') + ')');
   await rg.ctx.close();
 
