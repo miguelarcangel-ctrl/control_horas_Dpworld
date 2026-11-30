@@ -2920,7 +2920,7 @@ function htmlMisConv(D){
       ${fila('Día',fechaLarga(c.fecha))}${fila('Hora de entrada',horaAmPm(c.hora_entrada))}${fila('Salida estimada',horaAmPm(c.hora_salida))}
       ${fila('Lugar',c.lugar)}${fila('Posición',nombrePos(c.posicion))}${fila('Cliente o línea',c.cliente)}${fila('Supervisor a cargo',c.supervisor)}${fila('Nota',c.nota)}
       <div class="cv-row"><span>Tu respuesta</span><b class="rs-e ${c.estado}">${{pendiente:'Sin responder',confirmado:'Confirmaste',rechazado:'Dijiste que no puedes'}[c.estado]}</b></div></div>
-    ${c.estado==='pendiente'?`<div class="li-sub">Responde antes del <b>${esc(limiteTxt(c.limite))}</b>.</div>`:''}
+    ${c.estado==='pendiente'?`<div class="li-sub">Responde antes del <b>${esc(limiteTxt(c.limite))}</b></div>`:''}
     <div style="display:flex;gap:8px">${c.estado!=='confirmado'?`<button type="button" class="btn btn-green rg-big" style="flex:1;justify-content:center" onclick="responderConv('${c.id}',true)"${_rg.ocupado?' disabled':''}>Confirmo</button>`:''}
       ${c.estado!=='rechazado'?`<button type="button" class="btn btn-ghost rg-big" style="flex:1;justify-content:center;color:#E53E3E;border-color:#E53E3E" onclick="responderConv('${c.id}',false)"${_rg.ocupado?' disabled':''}>No puedo</button>`:''}</div>`).join('');
 }
