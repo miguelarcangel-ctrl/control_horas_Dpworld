@@ -1,6 +1,20 @@
 {
   "redirects": [
-    { "source": "/demo-door", "destination": "/", "permanent": false },
-    { "source": "/demo-door/:path*", "destination": "/", "permanent": false }
+    {
+      "source": "/demo-door",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/demo-door/:path*",
+      "destination": "/",
+      "permanent": false
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/registro",
+      "destination": "/index.html"
+    }
   ]
 }

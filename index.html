@@ -501,6 +501,28 @@ body.con-sel .avisos-app{bottom:90px}
 .la-opc button small{display:block;font-family:'Barlow',sans-serif;font-weight:400;text-transform:none;letter-spacing:0;color:var(--t3);font-size:.8rem;margin-top:2px}
 .la-in{font-size:1.4rem;padding:14px;border-radius:12px;border:1.5px solid var(--b2);background:var(--card);color:var(--t);width:100%;letter-spacing:1px}
 .la-err{color:var(--red-t);font-weight:600}
+/* REGISTRO DE PERSONAL (link público) Y CANDIDATOS */
+.rg-cab{display:flex;align-items:center;gap:10px}.rg-cab img{height:40px}.rg-cab .sec-title{color:var(--indigo,#1A1060)}
+[data-theme="dark"] .rg-cab .sec-title{color:var(--t)}
+.rg-big{height:54px;font-size:1.05rem}
+.rg-pasos{display:flex;gap:6px}.rg-pasos i{flex:1;height:6px;border-radius:3px;background:var(--b1)}.rg-pasos i.on{background:var(--green)}
+.rg-q{border:1.5px solid var(--b1);border-radius:12px;padding:10px 12px;background:var(--card);display:flex;flex-direction:column;gap:8px}
+.rg-q>b{font-size:.92rem;color:var(--t)}.rg-q .ops{display:flex;gap:8px;flex-wrap:wrap}.rg-q .field{margin:0}
+.dsp-b{min-width:64px;height:44px;border-radius:10px;border:1.5px solid var(--b2);background:transparent;font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:1rem;text-transform:uppercase;color:var(--t3);cursor:pointer}
+.dsp-b.si{background:rgba(0,195,137,.14);border-color:var(--green);color:var(--green)}
+.dsp-b.no{background:rgba(229,62,62,.10);border-color:#E53E3E;color:#E53E3E}
+.dsp-ley{border:1.5px solid var(--b2);border-left:4px solid var(--indigo,#1A1060);border-radius:10px;padding:10px 12px;font-size:.84rem;color:var(--t2);background:var(--card)}
+.rg-ck{display:flex;gap:10px;align-items:flex-start;font-size:.85rem;color:var(--t2);cursor:pointer}.rg-ck input{width:22px;height:22px;flex-shrink:0;accent-color:var(--green);margin:0}
+.cv-card{border:2px solid var(--green);border-radius:14px;padding:12px 14px;background:var(--card);display:flex;flex-direction:column;gap:7px}
+.cv-row{display:flex;justify-content:space-between;gap:10px;font-size:.88rem;border-bottom:1px dashed var(--b1);padding-bottom:6px}.cv-row:last-child{border:0;padding:0}
+.cv-row span{color:var(--t3);flex-shrink:0}.cv-row b{color:var(--t);text-align:right;font-weight:600}
+.cd-item{display:flex;align-items:flex-start;gap:10px;border:1.5px solid var(--b1);border-left:4px solid var(--b2);border-radius:10px;padding:9px 10px;background:var(--card);margin-bottom:6px;cursor:pointer}
+.cd-item.nuevo{border-left-color:var(--amber)}.cd-item.aprobado{border-left-color:var(--green)}.cd-item.descartado{opacity:.7}
+.cd-item .n{flex:1;min-width:0}.cd-item .n b{display:block;font-size:.92rem;color:var(--t)}.cd-item .n small{color:var(--t3);font-size:.74rem}
+.cd-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.cd-tag{font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:.66rem;letter-spacing:.04em;text-transform:uppercase;padding:2px 7px;border-radius:10px;border:1.3px solid var(--b2);color:var(--t3);white-space:nowrap}
+.cd-tag.v{border-color:var(--green);color:var(--green)}.cd-tag.a{border-color:var(--amber);color:var(--amber)}.cd-tag.r{border-color:#E53E3E;color:#E53E3E}
+.cd-qr{display:flex;justify-content:center;padding:10px;background:#fff;border-radius:12px}
 .la-card{max-width:620px;width:100%;margin:0 auto;flex:1;display:flex;flex-direction:column;gap:12px;background:var(--card);border-radius:22px;padding:16px;box-shadow:var(--shadow)}
 .la-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
 .la-tit{font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:1.35rem;text-transform:uppercase;letter-spacing:.4px;color:var(--t);line-height:1.1}
@@ -865,6 +887,7 @@ body.con-sel .toast{bottom:96px}
     <button class="dpw-lg-btn" id="loginBtn" onclick="doLogin()">Iniciar sesión</button>
     <button type="button" class="dpw-lg-btn la-entrar" id="btnIngresarLinea" onclick="lineaInicio()">Ingresar como línea</button>
     <button type="button" class="dpw-lg-btn la-entrar" id="btnIngresarOperador" onclick="opInicio()">Ingresar como operador</button>
+    <button type="button" class="dpw-lg-btn la-entrar" id="btnRegistro" onclick="regInicio()">Registro de personal</button>
     <div class="dpw-lg-foot">Uso interno exclusivo · DP World Panamá</div>
   </div>
 </div>
@@ -873,6 +896,7 @@ body.con-sel .toast{bottom:96px}
 <div id="lineaApp" class="la-full hidden" aria-live="polite"></div>
 <!-- INGRESAR COMO OPERADOR: pantalla completa con la tarea en curso del operador y su conteo -->
 <div id="opApp" class="la-full hidden" aria-live="polite"></div>
+<div id="regApp" class="la-full hidden" aria-live="polite"></div>
 
 <div class="toast" id="toast"></div>
 <div class="avisos-app" id="avisosApp" aria-live="polite"></div>
@@ -1650,6 +1674,21 @@ body.con-sel .toast{bottom:96px}
     <div class="chip-wrap" id="rzLista"></div>
   </div>
 </div>
+<div class="overlay hidden" id="modalCandidato">
+  <div class="modal">
+    <div class="modal-hdr"><span class="modal-title" id="cdTitulo">Candidato</span><span class="modal-close" onclick="hideModal('modalCandidato')">×</span></div>
+    <div id="cdBody"></div>
+  </div>
+</div>
+<div class="overlay hidden" id="modalLinkRegistro">
+  <div class="modal">
+    <div class="modal-hdr"><span class="modal-title">Link de registro</span><span class="modal-close" onclick="hideModal('modalLinkRegistro')">×</span></div>
+    <div class="li-sub">Compártelo por WhatsApp o imprime el código para que lo escaneen. Quien se registra queda como candidato hasta que lo apruebes.</div>
+    <div class="cd-qr" id="rgQr"></div>
+    <input type="text" id="rgLink" readonly>
+    <button class="btn btn-green btn-full" onclick="copiarLinkRegistro()">Copiar link</button>
+  </div>
+</div>
 <div class="overlay hidden" id="modalPosicion">
   <div class="modal">
     <div class="modal-hdr"><span class="modal-title">Cambiar posición de hoy</span><span class="modal-close" onclick="hideModal('modalPosicion')">×</span></div>
@@ -2235,6 +2274,7 @@ async function startApp(){
   DPW.quien('Sesión',currentUser.nombre+' · '+(ROL_NOMBRE[currentUser.rol]||currentUser.rol));
   setNav(esResponsable()?'lineas':esCliente()?(marcajeClienteOn()?'miturno':'pedidos'):'supervisor');
   if(esCliente()){ renderAll(); avisarRespuestasCliente(); avisarProformasCliente(); avisarCotizacionesCliente(); avisarAvanzadoCliente(); if(tutorialPendiente()) setTimeout(()=>{ if(!_tour&&tutorialPendiente()) iniciarTutorial(); },900); return; }
+  if(['admin','supervisor'].includes(currentUser.rol)) cargarCandidatos();
   cargarMisAvisos(); cargarPersonal().then(cargarMarcas).then(()=>{ suscribirPush().then(revisarRegistroAvisos); if(enKiosco()){ if(['admin','supervisor'].includes(currentUser.rol)) entrarKiosco(); else try{ localStorage.removeItem(KIOSCO_KEY); }catch(e){} } });
   if(_lineasMigradas){ _lineasMigradas=false; save(); }
   const now=new Date();
@@ -2348,6 +2388,7 @@ async function init(){
   if(IS_TV) document.getElementById('tvLoginAviso').classList.remove('hidden');
   DPW.escena('bodega',document.getElementById('loginScreen'));
   pintarMenu();
+  if(!IS_TV&&esRegistroURL()) regInicio();
   // Este equipo quedó como pantalla de una línea: vuelve directo al conteo
   if(!IS_TV){ let ls=null; try{ ls=JSON.parse(localStorage.getItem(LA_KEY)||'null'); }catch(e){}
     if(ls&&ls.token){ _la.ses=ls; _la.paso='conteo'; mostrarLA(true); renderLA(); await cargarEstadoLA(); iniciarRelojLA(); return; }
@@ -2489,6 +2530,226 @@ async function opInicio(){
   try{ _op.L=await rpc('ch_operador_publica',{p_key:STATE_KEY})||[]; }catch(e){ _op.err='No se pudo leer el turno: '+e.message; }
   renderOP();
 }
+// ═══ REGISTRO DE PERSONAL Y CANDIDATOS ═══
+// Link público (/registro o ?registro): la persona escribe su cédula; si es nueva llena sus datos, su experiencia y su
+// consentimiento y queda como candidato. Supervisores y administrador la revisan en Personal › Candidatos, le asignan
+// posiciones y la aprueban: queda en el personal (activa) lista para marcar. Servidor: ch_registro_* (tabla propia,
+// cédula cifrada, fuera del estado de la app).
+const RG_ZONAS=['Colón · Ciudad','Colón · Sabanitas','Colón · Cativá','Colón · Puerto Pilón','Colón · Margarita','Colón · Buena Vista','Colón · Costa Arriba','Colón · Costa Abajo','Panamá','Panamá Oeste','Otra'];
+const RG_TIEMPO={menos1:'Menos de 1 año','1a3':'Entre 1 y 3 años',mas3:'Más de 3 años'};
+const RG_PREVIO={dpworld:'DP World',door:'Door Logistic'};
+const RG_EQUIPOS={pallet_jack:'Pallet jack',montacargas:'Montacargas',reach:'Reach'};
+const RG_CERTS={licencia_montacargas:'Licencia de montacargas',curso_seguridad:'Curso de seguridad'};
+const RG_DIAS={lun:'Lun',mar:'Mar',mie:'Mié',jue:'Jue',vie:'Vie',sab:'Sáb',dom:'Dom'};
+const RG_ERR={CEDULA:'Revisa tu cédula.',DATOS:'Faltan datos: nombre y un teléfono válido.',CONSENTIMIENTO:'Para enviar tu registro debes marcar la autorización.',
+  LIMITE:'Hay muchos registros en este momento. Intenta de nuevo en una hora.',YA_REVISADO:'Tu registro ya fue revisado por un supervisor.'};
+let _rg={paso:'cedula',ced:'',d:{},err:'',ocupado:false,estado:'',personal:false};
+const rgNuevoD=()=>({nombre:'',telefono:'',zona:'',emergencia:'',bodega:null,bodegaTiempo:'',temporal:null,previo:[],equipos:[],certs:[],dias:[],consentimiento:false});
+function esRegistroURL(){ return /\/registro\/?$/.test(location.pathname)||QS.has('registro'); }
+function linkRegistro(){
+  const local=/^(localhost|127\.)/.test(location.hostname)||location.protocol==='file:', prueba=QS.get('datos')==='prueba';
+  return local?location.origin+location.pathname.replace(/registro\/?$/,'')+'?registro'+(prueba?'&datos=prueba':''):location.origin+'/registro'+(prueba?'?datos=prueba':'');
+}
+function mostrarRG(v){ document.getElementById('regApp').classList.toggle('hidden',!v); }
+function regInicio(){ _rg={paso:'cedula',ced:'',d:rgNuevoD(),err:'',ocupado:false,estado:'',personal:false}; mostrarRG(true); renderRG(); }
+function rgSalir(){ mostrarRG(false);
+  if(esRegistroURL()) try{ history.replaceState(null,'',location.pathname.replace(/registro\/?$/,'')+(QS.get('datos')?'?datos='+QS.get('datos'):'')); }catch(e){} }
+function rgLeer(){   // lo escrito pasa a _rg.d antes de repintar
+  ['nombre','telefono','zona','emergencia'].forEach(k=>{ const e=document.getElementById('rg_'+k); if(e) _rg.d[k]=e.value; });
+  const c=document.getElementById('rg_cons'); if(c) _rg.d.consentimiento=c.checked;
+  const ce=document.getElementById('rg_ced'); if(ce) _rg.ced=ce.value;
+  const t=document.getElementById('rg_bodegaTiempo'); if(t) _rg.d.bodegaTiempo=t.value;
+}
+function rgSet(k,v){ rgLeer(); _rg.d[k]=v; if(k==='bodega'&&!v) _rg.d.bodegaTiempo=''; _rg.err=''; renderRG(); }
+function rgToggle(k,v){ rgLeer(); const a=_rg.d[k]||[]; _rg.d[k]=v===null?[]:a.includes(v)?a.filter(x=>x!==v):[...a,v]; renderRG(); }
+function rgIr(paso){ rgLeer(); _rg.err=''; const d=_rg.d;
+  if(paso==='exp'&&_rg.paso==='datos'){
+    if(d.nombre.trim().length<3) _rg.err='Escribe tu nombre completo.';
+    else if(d.telefono.replace(/\D/g,'').length<7) _rg.err='Escribe un teléfono válido (con WhatsApp).';
+    else if(!d.zona) _rg.err='Elige la zona donde vives.'; }
+  if(paso==='final'&&_rg.paso==='exp'){
+    if(d.bodega===null) _rg.err='Responde si has trabajado en una bodega.';
+    else if(d.bodega&&!d.bodegaTiempo) _rg.err='Elige cuánto tiempo trabajaste en bodega.';
+    else if(d.temporal===null) _rg.err='Responde si has trabajado con una empresa temporal.'; }
+  if(!_rg.err) _rg.paso=paso; renderRG(); document.getElementById('regApp').scrollTop=0;
+}
+async function rgConsultar(){
+  rgLeer(); const ced=_rg.ced.replace(/\s/g,'');
+  if(ced.length<4){ _rg.err='Escribe tu cédula completa.'; renderRG(); return; }
+  _rg.ocupado=true; _rg.err=''; renderRG();
+  try{ const r=await rpc('ch_registro_consulta',{p_key:STATE_KEY,p_cedula:ced}); _rg.estado=r.estado;
+    _rg.personal=r.estado==='personal'; _rg.paso=['nuevo','personal'].includes(r.estado)?'datos':'estado'; }
+  catch(e){ _rg.err=rgError(e); }
+  _rg.ocupado=false; renderRG();
+}
+function rgError(e){ const m=(e&&e.message)||''; const k=Object.keys(RG_ERR).find(x=>m.includes(x)); return k?RG_ERR[k]:'No se pudo conectar. Revisa tu internet e intenta de nuevo.'; }
+async function rgEnviar(){
+  rgLeer(); if(!_rg.d.consentimiento){ _rg.err=RG_ERR.CONSENTIMIENTO; renderRG(); return; }
+  _rg.ocupado=true; _rg.err=''; renderRG();
+  try{ await rpc('ch_registro_enviar',{p_key:STATE_KEY,p_cedula:_rg.ced.replace(/\s/g,''),p_datos:{..._rg.d,nombre:_rg.d.nombre.trim()}}); _rg.paso='listo'; }
+  catch(e){ _rg.err=rgError(e); }
+  _rg.ocupado=false; renderRG(); document.getElementById('regApp').scrollTop=0;
+}
+function renderRG(){
+  const el=document.getElementById('regApp'); if(!el) return;
+  const d=_rg.d, P=_rg.paso, dis=_rg.ocupado?' disabled':'', err=_rg.err?`<div class="la-err">${esc(_rg.err)}</div>`:'';
+  const sino=k=>`<div class="ops"><button type="button" class="dsp-b${d[k]===true?' si':''}" onclick="rgSet('${k}',true)">Sí</button><button type="button" class="dsp-b${d[k]===false?' no':''}" onclick="rgSet('${k}',false)">No</button></div>`;
+  const chips=(k,M,nada)=>`<div class="chip-wrap">${Object.entries(M).map(([v,t])=>`<button type="button" class="chip${(d[k]||[]).includes(v)?' selected':''}" onclick="rgToggle('${k}','${v}')">${t}</button>`).join('')}${nada?`<button type="button" class="chip${(d[k]||[]).length?'':' selected'}" onclick="rgToggle('${k}',null)">${nada}</button>`:''}</div>`;
+  const barra=n=>`<div class="rg-pasos">${[1,2,3].map(i=>`<i class="${i<=n?'on':''}"></i>`).join('')}</div>`;
+  const logo=document.documentElement.getAttribute('data-theme')==='dark'?'oscuro':'claro';
+  const salir=`<button type="button" class="btn btn-ghost" onclick="rgSalir()">Salir</button>`;
+  let h='';
+  if(P==='cedula'){
+    h=`<div class="rg-cab"><img src="dpw/assets/dpworld-logo-fondo-${logo}.png" alt="DP World"><div class="sec-title">DP World · Personal de bodega</div></div>
+      <div class="la-h">Trabaja con nosotros</div>
+      <div class="li-sub">Escribe tu cédula. Si es tu primera vez te pedimos unos datos; si ya te registraste, aquí ves cómo va tu registro.</div>
+      <input class="la-in" id="rg_ced" autocomplete="off" placeholder="Cédula" value="${esc(_rg.ced)}" onkeydown="if(event.key==='Enter')rgConsultar()">
+      ${err}<button type="button" class="btn btn-green btn-full rg-big" onclick="rgConsultar()"${dis}>Continuar</button>
+      <div class="li-sub">¿Ya trabajaste con DP World o con Door Logistic? Usa la misma cédula.</div>${salir}`;
+  } else if(P==='estado'){
+    const E={revision:['Tu registro está en revisión','Un supervisor lo está revisando. Cuando te aprueben te avisaremos por WhatsApp o por la app.'],
+      aprobado:['Ya estás aprobado','Ya eres parte de nuestro personal. Pronto podrás marcar aquí los días que puedes trabajar y recibir tus convocatorias.'],
+      cerrado:['Tu registro ya fue revisado','Si tienes dudas, habla con el supervisor de la bodega.']}[_rg.estado]||['',''];
+    h=`<div class="la-h">${E[0]}</div><div class="li-sub">${E[1]}</div>
+      ${_rg.estado==='revision'?`<button type="button" class="btn btn-ghost btn-full" onclick="_rg.d=rgNuevoD();rgIr('datos')">Actualizar mis datos</button>`:''}${salir}`;
+  } else if(P==='datos'){
+    h=`${barra(1)}<div class="la-h">Tus datos</div><div class="li-sub">Paso 1 de 3</div>
+      ${_rg.personal?'<div class="dsp-ley">Ya estás en nuestro personal. Completa tus datos para recibir convocatorias.</div>':''}
+      <div class="field"><label for="rg_nombre">Nombre completo</label><input id="rg_nombre" maxlength="80" autocomplete="name" value="${esc(d.nombre)}"></div>
+      <div class="field"><label for="rg_telefono">Teléfono con WhatsApp</label><input id="rg_telefono" maxlength="15" inputmode="tel" autocomplete="tel" placeholder="6000-0000" value="${esc(d.telefono)}"></div>
+      <div class="field"><label for="rg_zona">Zona donde vives</label><select id="rg_zona"><option value="">Elige tu zona</option>${RG_ZONAS.map(z=>`<option${d.zona===z?' selected':''}>${z}</option>`).join('')}</select></div>
+      <div class="field"><label for="rg_emergencia">Contacto de emergencia (nombre y teléfono)</label><input id="rg_emergencia" maxlength="120" value="${esc(d.emergencia)}"></div>
+      ${err}<button type="button" class="btn btn-green btn-full rg-big" onclick="rgIr('exp')">Siguiente</button>
+      <button type="button" class="btn btn-ghost" onclick="rgIr('cedula')">Atrás</button>`;
+  } else if(P==='exp'){
+    h=`${barra(2)}<div class="la-h">Tu experiencia</div><div class="li-sub">Paso 2 de 3</div>
+      <div class="rg-q"><b>¿Has trabajado en una bodega?</b>${sino('bodega')}
+        ${d.bodega?`<div class="field"><label for="rg_bodegaTiempo">¿Cuánto tiempo?</label><select id="rg_bodegaTiempo"><option value="">Elige</option>${Object.entries(RG_TIEMPO).map(([v,t])=>`<option value="${v}"${d.bodegaTiempo===v?' selected':''}>${t}</option>`).join('')}</select></div>`:''}</div>
+      <div class="rg-q"><b>¿Has trabajado con una empresa temporal?</b>${sino('temporal')}</div>
+      <div class="rg-q"><b>¿Has trabajado antes con DP World o con Door Logistic?</b>${chips('previo',RG_PREVIO,'Ninguna')}</div>
+      <div class="rg-q"><b>¿Qué equipos sabes manejar?</b>${chips('equipos',RG_EQUIPOS,'Ninguno')}</div>
+      <div class="rg-q"><b>¿Tienes licencia o certificación?</b>${chips('certs',RG_CERTS,'Ninguna')}</div>
+      ${err}<button type="button" class="btn btn-green btn-full rg-big" onclick="rgIr('final')">Siguiente</button>
+      <button type="button" class="btn btn-ghost" onclick="rgIr('datos')">Atrás</button>`;
+  } else if(P==='final'){
+    h=`${barra(3)}<div class="la-h">Último paso</div><div class="li-sub">Paso 3 de 3</div>
+      <div class="asig-ttl">¿Qué días de la semana sueles estar disponible?</div>${chips('dias',RG_DIAS)}
+      <div class="dsp-ley">Registrarte <b>no es una contratación ni una convocatoria</b>. Un supervisor revisará tus datos; si te aprueba, con esta misma cédula podrás marcar tu disponibilidad y recibir convocatorias.</div>
+      <label class="rg-ck"><input type="checkbox" id="rg_cons"${d.consentimiento?' checked':''}><span>Autorizo a DP World a guardar mis datos personales para fines de reclutamiento y convocatoria de personal, según la Ley 81 de 2019. Puedo pedir que los borren cuando quiera, a través del supervisor.</span></label>
+      ${err}<button type="button" class="btn btn-green btn-full rg-big" onclick="rgEnviar()"${dis}>Enviar registro</button>
+      <button type="button" class="btn btn-ghost" onclick="rgIr('exp')">Atrás</button>`;
+  } else if(P==='listo'){
+    h=`<div class="la-h">Listo, ${esc(d.nombre.trim().split(' ')[0])}</div>
+      <div class="cv-card"><div class="cv-row"><span>Estado</span><b style="color:var(--amber)">En revisión</b></div></div>
+      <div class="li-sub">Un supervisor revisará tu registro. Cuando te aprueben te avisaremos por WhatsApp o por la app, y con tu cédula podrás marcar los días que puedes trabajar.</div>
+      <button type="button" class="btn btn-green btn-full rg-big" onclick="DPW.instalar()">Instalar la app en mi teléfono</button>
+      <div class="li-sub">Instalarla te permite recibir las convocatorias al instante.</div>${salir}`;
+  }
+  el.innerHTML='<div class="la-paso">'+h+'</div>';
+  if(P==='cedula') setTimeout(()=>{ const i=document.getElementById('rg_ced'); if(i) i.focus(); },60);
+}
+
+// ── Candidatos (supervisores y administrador) ──
+let _cand={L:null,ts:0,cargando:false,err:'',ver:'revisar',q:'',f:[],sel:null,pos:[],eq:[]};
+const CD_FILTROS={bodega:['Ha trabajado en bodega',c=>c.datos&&c.datos.bodega],previo:['Ya trabajó con nosotros',c=>c.turnos>0||((c.datos||{}).previo||[]).length],
+  montacargas:['Montacargas',c=>((c.datos||{}).equipos||[]).includes('montacargas')],reach:['Reach',c=>((c.datos||{}).equipos||[]).includes('reach')],
+  licencia:['Con licencia',c=>((c.datos||{}).certs||[]).includes('licencia_montacargas')]};
+const candidatosPorRevisar=()=>(_cand.L||[]).filter(c=>c.estado==='nuevo').length;
+async function cargarCandidatos(forzar){
+  if(!SESSION||!['admin','supervisor'].includes(currentUser&&currentUser.rol)) return;
+  if(_cand.cargando||(!forzar&&_cand.L&&Date.now()-_cand.ts<60000)) return;
+  _cand.cargando=true;
+  try{ _cand.L=await rpc('ch_registro_list',{p_token:SESSION.token,p_key:STATE_KEY})||[]; _cand.ts=Date.now(); _cand.err=''; }
+  catch(e){ _cand.err='No se pudo leer los candidatos: '+e.message; }
+  _cand.cargando=false; pintarMenu(); const b=document.getElementById('candBox'); if(b) b.innerHTML=htmlCandidatos();
+}
+function tagsCandidato(c){ const d=c.datos||{}, T=[];
+  if(c.en_personal) T.push(['v','Ya está en el personal']);
+  else if(c.turnos>0) T.push(['v','Trabajó con DP World · '+c.turnos+' turno'+(c.turnos===1?'':'s')]);
+  (d.previo||[]).forEach(p=>{ if(!(p==='dpworld'&&(c.turnos>0||c.en_personal))) T.push(['v','Dice que trabajó con '+RG_PREVIO[p]]); });
+  T.push(['',d.bodega?'Bodega '+(RG_TIEMPO[d.bodegaTiempo]||'').toLowerCase():'Sin experiencia en bodega']);
+  if(d.temporal) T.push(['','Empresa temporal']);
+  (d.equipos||[]).forEach(e=>T.push(['',RG_EQUIPOS[e]])); (d.certs||[]).forEach(x=>T.push(['',RG_CERTS[x]]));
+  return T; }
+const fechaCorta=ts=>ts?new Date(ts).toLocaleDateString('es-PA',{day:'numeric',month:'short'}):'';
+function htmlCandidatos(){
+  if(_cand.err) return `<div class="empty-text">${esc(_cand.err)}</div>`;
+  if(!_cand.L) return '<div class="empty-text">Cargando…</div>';
+  const L=_cand.L, grupos={revisar:c=>['nuevo','espera'].includes(c.estado),aprobado:c=>c.estado==='aprobado',descartado:c=>c.estado==='descartado'};
+  const q=_cand.q.trim().toLowerCase();
+  const V=L.filter(grupos[_cand.ver]).filter(c=>!q||c.nombre.toLowerCase().includes(q)||String(c.cedula_fin||'').toLowerCase().includes(q))
+    .filter(c=>_cand.f.every(f=>CD_FILTROS[f][1](c)));
+  const n=k=>L.filter(grupos[k]).length;
+  let h=`<div class="li-sub" style="margin-bottom:8px">Personas que se registraron con el link. Revisa, asigna posiciones y aprueba para que queden en el personal.</div>
+    <input type="text" id="cdBuscar" placeholder="Buscar por nombre o últimos dígitos de la cédula" value="${esc(_cand.q)}" oninput="_cand.q=this.value;pintarListaCand()" style="margin-bottom:8px">
+    <div class="chip-wrap" style="margin-bottom:6px">${[['revisar','Por revisar'],['aprobado','Aprobados'],['descartado','Descartados']].map(([k,t])=>`<button type="button" class="chip${_cand.ver===k?' selected':''}" onclick="_cand.ver='${k}';pintarListaCand(true)">${t} · ${n(k)}</button>`).join('')}</div>
+    <div class="chip-wrap" style="margin-bottom:10px">${Object.entries(CD_FILTROS).map(([k,[t]])=>`<button type="button" class="chip${_cand.f.includes(k)?' selected':''}" onclick="_cand.f=_cand.f.includes('${k}')?_cand.f.filter(x=>x!=='${k}'):[..._cand.f,'${k}'];pintarListaCand(true)">${t}</button>`).join('')}</div>
+    <div id="cdLista">`;
+  h+=V.length?V.map(c=>`<div class="cd-item ${c.estado}" onclick="abrirCandidato('${c.id}')"><div class="n"><b>${esc(c.nombre)}</b><small>${esc(c.zona||'')} · ${fechaCorta(c.creado)}${c.estado==='aprobado'&&c.revisado_por?' · aprobó '+esc(c.revisado_por):''}</small>
+      <div class="cd-tags">${tagsCandidato(c).map(([k,t])=>`<span class="cd-tag ${k}">${esc(t)}</span>`).join('')}</div></div>
+      <span class="cd-tag ${c.estado==='nuevo'?'a':c.estado==='aprobado'?'v':c.estado==='descartado'?'r':''}">${{nuevo:'Nuevo',espera:'En espera',aprobado:'Aprobado',descartado:'Descartado'}[c.estado]}</span></div>`).join('')
+    :`<div class="empty-text">${L.length?'Nadie con esos filtros.':'Todavía nadie se ha registrado. Comparte el link de registro.'}</div>`;
+  return h+'</div>';
+}
+function pintarListaCand(todo){ const b=document.getElementById('candBox'); if(!b) return;
+  if(todo){ b.innerHTML=htmlCandidatos(); return; }
+  const tmp=document.createElement('div'); tmp.innerHTML=htmlCandidatos(); const n=tmp.querySelector('#cdLista'), v=document.getElementById('cdLista'); if(n&&v) v.replaceWith(n); }
+const posicionesCand=()=>cargos().filter(c=>!['supervisor','responsable'].includes(c.id));
+function waLink(tel,msg){ let t=String(tel||'').replace(/\D/g,''); if(t.length===8||t.length===7) t='507'+t; return 'https://wa.me/'+t+'?text='+encodeURIComponent(msg); }
+function abrirCandidato(id){
+  const c=(_cand.L||[]).find(x=>x.id===id); if(!c) return;
+  _cand.sel=id; _cand.pos=[...(c.posiciones||[])]; _cand.eq=[...(c.equipos_ok&&c.equipos_ok.length?c.equipos_ok:(c.datos||{}).equipos||[])];
+  pintarCandidato(); showModal('modalCandidato');
+}
+function pintarCandidato(){
+  const c=(_cand.L||[]).find(x=>x.id===_cand.sel); if(!c) return; const d=c.datos||{};
+  document.getElementById('cdTitulo').textContent=c.nombre;
+  const fila=(k,v)=>`<div class="cv-row"><span>${k}</span><b>${v}</b></div>`;
+  const nota=document.getElementById('cdNota'), nv=nota?nota.value:(c.nota||'');
+  const previo=c.en_personal?'Ya está en el personal':c.turnos>0?`DP World · ${c.turnos} turno${c.turnos===1?'':'s'} (último: ${fechaCorta(c.ultimo+'T12:00')})`:((d.previo||[]).map(p=>RG_PREVIO[p]).join(' y ')||'No')+((d.previo||[]).length?' (lo dice la persona)':'');
+  const aprobado=c.estado==='aprobado', saludo=c.nombre.split(' ')[0];
+  const msg=aprobado?`Hola ${saludo}, te habla el supervisor de DP World. Tu registro fue aprobado. Desde ahora te convocaremos por la app y por este WhatsApp.`:`Hola ${saludo}, te habla el supervisor de DP World sobre tu registro de personal.`;
+  document.getElementById('cdBody').innerHTML=`<div class="cv-card" style="border-color:var(--b1)">
+      ${fila('Cédula','termina en '+esc(c.cedula_fin||'—'))}${fila('Teléfono',esc(c.telefono||'—'))}${fila('Zona',esc(c.zona||'—'))}${fila('Emergencia',esc(c.emergencia||'—'))}
+      ${fila('Bodega',d.bodega?'Sí · '+(RG_TIEMPO[d.bodegaTiempo]||'').toLowerCase():'No')}${fila('Empresa temporal',d.temporal?'Sí':'No')}
+      ${fila('Con nosotros',`<span style="color:${c.turnos>0||c.en_personal?'var(--green)':'inherit'}">${esc(previo)}</span>`)}
+      ${fila('Equipos',(d.equipos||[]).map(e=>RG_EQUIPOS[e]).join(', ')||'Ninguno')}${fila('Certificaciones',(d.certs||[]).map(x=>RG_CERTS[x]).join(', ')||'Ninguna')}
+      ${fila('Días habituales',(d.dias||[]).length?Object.keys(RG_DIAS).filter(k=>d.dias.includes(k)).map(k=>RG_DIAS[k]).join(', '):'—')}
+      ${fila('Registrado',fechaCorta(c.creado)+(c.revisado_por?' · revisó '+esc(c.revisado_por):''))}</div>
+    <div class="asig-ttl">Posiciones que le asignas</div>
+    <div class="chip-wrap">${posicionesCand().map(p=>`<button type="button" class="chip${_cand.pos.includes(p.id)?' selected':''}" onclick="_cand.pos=_cand.pos.includes('${p.id}')?_cand.pos.filter(x=>x!=='${p.id}'):[..._cand.pos,'${p.id}'];pintarCandidato()">${esc(p.nombre)}</button>`).join('')}</div>
+    <div class="asig-ttl">Equipos que maneja (validados por ti)</div>
+    <div class="chip-wrap">${Object.entries(RG_EQUIPOS).map(([k,t])=>`<button type="button" class="chip${_cand.eq.includes(k)?' selected':''}" onclick="_cand.eq=_cand.eq.includes('${k}')?_cand.eq.filter(x=>x!=='${k}'):[..._cand.eq,'${k}'];pintarCandidato()">${t}</button>`).join('')}</div>
+    <input type="text" id="cdNota" maxlength="300" placeholder="Nota interna (opcional)" value="${esc(nv)}">
+    <div style="display:flex;gap:8px">${c.estado!=='descartado'?`<button type="button" class="btn btn-ghost" style="flex:1;justify-content:center;color:#E53E3E;border-color:#E53E3E" onclick="decidirCandidato('descartado')">Descartar</button>`:''}
+      ${c.estado!=='espera'?`<button type="button" class="btn btn-ghost" style="flex:1;justify-content:center" onclick="decidirCandidato('espera')">En espera</button>`:''}</div>
+    <button type="button" class="btn btn-green btn-full" onclick="decidirCandidato('aprobado')">${aprobado?'Guardar posiciones':'Aprobar'}</button>
+    ${c.telefono?`<a class="btn btn-ghost btn-full" style="justify-content:center" target="_blank" rel="noopener" href="${esc(waLink(c.telefono,msg))}">${aprobado?'Avisarle por WhatsApp':'Escribirle por WhatsApp'}</a>`:''}
+    ${currentUser.rol==='admin'?`<button type="button" class="btn btn-ghost btn-full" style="color:var(--t3)" onclick="borrarCandidato()">Borrar sus datos (lo pidió la persona)</button>`:''}`;
+}
+async function decidirCandidato(estado){
+  const c=(_cand.L||[]).find(x=>x.id===_cand.sel); if(!c) return;
+  if(estado==='aprobado'&&!_cand.pos.length){ showToast('Asígnale al menos una posición','error'); return; }
+  const nota=(document.getElementById('cdNota')||{}).value||'';
+  try{ const r=await rpc('ch_registro_decidir',{p_token:SESSION.token,p_key:STATE_KEY,p_id:c.id,p_estado:estado,p_posiciones:_cand.pos,p_equipos:_cand.eq,p_nota:nota});
+    Object.assign(c,{estado,posiciones:[..._cand.pos],equipos_ok:[..._cand.eq],nota,persona_id:r&&r.persona_id||c.persona_id,revisado_por:currentUser.username,en_personal:estado==='aprobado'||c.en_personal});
+    showToast(estado==='aprobado'?c.nombre+' quedó en el personal. Avísale por WhatsApp.':estado==='espera'?'Quedó en espera':'Candidato descartado');
+    if(estado==='aprobado') pintarCandidato(); else hideModal('modalCandidato');
+    pintarMenu(); pintarListaCand(true); cargarPersonal(); cargarCandidatos(true);
+  }catch(e){ showToast(/POSICIONES/.test(e.message)?'Asígnale al menos una posición':'No se guardó: '+e.message,'error'); }
+}
+async function borrarCandidato(){
+  const c=(_cand.L||[]).find(x=>x.id===_cand.sel); if(!c||!confirm('¿Borrar los datos del registro de '+c.nombre+'? Si ya está en el personal, sigue ahí; solo se borra lo que llenó en el registro.')) return;
+  try{ await rpc('ch_registro_borrar',{p_token:SESSION.token,p_key:STATE_KEY,p_id:c.id}); _cand.L=_cand.L.filter(x=>x.id!==c.id);
+    hideModal('modalCandidato'); pintarMenu(); pintarListaCand(true); showToast('Datos del registro borrados'); }
+  catch(e){ showToast('No se borró: '+e.message,'error'); }
+}
+function abrirLinkRegistro(){ const u=linkRegistro(), q=document.getElementById('rgQr'); document.getElementById('rgLink').value=u; q.innerHTML='';
+  try{ new QRCode(q,{text:u,width:220,height:220,colorDark:'#1A1060',colorLight:'#ffffff'}); }catch(e){ q.textContent='No se pudo dibujar el código QR.'; }
+  showModal('modalLinkRegistro'); }
+async function copiarLinkRegistro(){ const u=linkRegistro();
+  try{ await navigator.clipboard.writeText(u); showToast('Link copiado'); }catch(e){ const i=document.getElementById('rgLink'); i.select(); try{ document.execCommand('copy'); showToast('Link copiado'); }catch(x){ showToast('Copia el link a mano','info'); } } }
+
 function semaforoOP(t, now){
   now=now||Date.now(); if(!t||t.especial||t.sinProd||!(+t.prod>0)||!t.inicio) return {c:'neutro',t:''};
   const h=(now-t.inicio)/3600000, esperado=(+t.prod)*((+t.efic||100)/100)*h*Math.max(1,+t.personas||1), ritmo=h>0?t.cant/h:0;
@@ -2965,7 +3226,7 @@ pintarAvisos();
 var SECCIONES_INS={   // var: el menú se pinta antes de esta línea
   resumen:['Resumen'], prodTareas:['Por tarea'], prodPersonas:['Por persona'], lineasRes:['Líneas'], costosCli:['Costos por cliente'],
   historico:['Histórico de turnos'], exportar:['Reportes'],
-  personal:['Personal'], asistencia:['Asistencia y horas'],
+  personal:['Personal'], asistencia:['Asistencia y horas'], candidatos:['Candidatos'],
   clientes:['Clientes'],
   tareas:['Catálogo de tareas'], lineasCfg:['Catálogo de líneas'], plantillas:['Plantillas y planes'], config:['Horario y recargos'], cargos:['Cargos'], uso:['Uso de la app'], usuarios:['Usuarios y accesos'],
 };
@@ -2980,6 +3241,7 @@ var CATS=[
   {id:'personal',t:'Personal',tabs:()=>[
     ['ins:personal','Personal',()=>currentUser.rol==='admin'],
     ['ins:asistencia','Asistencia y horas',()=>currentUser.rol==='admin'],
+    ['ins:candidatos','Candidatos',()=>['admin','supervisor'].includes(currentUser.rol),()=>candidatosPorRevisar()],
     ['planilla','Planilla',()=>facturacionOn()&&['admin','supervisor'].includes(currentUser.rol)],
     ['contingente','Dar de alta personal →',()=>currentUser.rol==='supervisor',null,()=>altaContingente()],
     ['marcaje','Marcaje en esta tablet →',()=>['admin','supervisor'].includes(currentUser.rol),null,()=>activarKiosco()]]},
@@ -6862,6 +7124,11 @@ function renderInsights(){
   corte('asistencia');
   if(isAdmin) h+=buildAsistenciaSection();
 
+  corte('candidatos');
+  if(['admin','supervisor'].includes(currentUser?.rol)) h+=`<div class="sec"><div class="sec-hdr"><div class="sec-hdr-left"><div class="sec-accent"></div><span class="sec-title">Candidatos</span></div>
+    <div class="sec-hdr-actions"><button class="btn btn-ghost btn-sm" onclick="abrirLinkRegistro()">Link y código QR</button></div></div>
+    <div class="sec-body" id="candBox">${htmlCandidatos()}</div></div>`;
+
   corte('config');
   // Config button (admin only)
   if(isAdmin){
@@ -7118,6 +7385,7 @@ function renderInsights(){
   corte(null);
   const sec=SECCIONES_INS[_insSec]?_insSec:'resumen';
   el.innerHTML=`<div class="ins-grid">${PZ[sec]||'<div class="empty"><div class="empty-text">Todavía no hay nada en esta sección.</div></div>'}</div>`;
+  if(sec==='candidatos') cargarCandidatos(true);
   if(sec==='uso'){ cargarUso(); if(!_archLista) listarArchivos().then(()=>{ if(_insSec==='uso') renderInsights(); }); }
   } catch(err) {
     console.error('renderInsights error:', err);
