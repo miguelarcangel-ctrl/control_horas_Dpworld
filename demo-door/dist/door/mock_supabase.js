@@ -88,8 +88,34 @@
     ch_operador_publica:a=>{const v=(SRV.rows[a.p_key]||{}).value||{};return{data:((v.turno&&v.turno.equipo)||[]).filter(c=>['operador','ag'].includes(c.cargo)).map(c=>({id:c.id,nombre:c.nombre,cargo:c.cargo})).sort((x,y)=>x.nombre.localeCompare(y.nombre))};},
     // Registro de personal (misma semántica que 20261129_registro_personal.sql; cédula en claro solo en el simulador)
     ch_registro_consulta:a=>{if(!['ctrl_horas','ctrl_horas_test'].includes(a.p_key))return err('KEY');const c=normCed(a.p_cedula);if(c.length<4)return err('CEDULA');
+      const p=SRV.personal.find(x=>x.key===a.p_key&&normCed(x.cedula)===c);if(p&&p.activo)return{data:{estado:'personal'}};
       const r=(SRV.registros||[]).find(x=>x.key===a.p_key&&x.cedula===c);if(r)return{data:{estado:r.estado==='aprobado'?'aprobado':r.estado==='descartado'?'cerrado':'revision'}};
-      const p=SRV.personal.find(x=>x.key===a.p_key&&normCed(x.cedula)===c);return{data:{estado:p&&p.activo?'personal':'nuevo'}};},
+      return{data:{estado:'nuevo'}};},
+    // Disponibilidad (20261130_disponibilidad.sql). SRV.ahoraMs permite fijar la hora en las pruebas.
+    ch_personal_login:a=>{const c=normCed(a.p_cedula);let p=SRV.personal.find(x=>x.key===a.p_key&&normCed(x.cedula)===c);
+      if(!p){const r=(SRV.registros||[]).find(x=>x.key===a.p_key&&x.cedula===c&&x.estado==='aprobado');p=r&&SRV.personal.find(x=>x.id===r.persona_id);}
+      if(!p||!p.activo)return err('CEDULA','28000');const t='pd'+Math.random();SRV.sesPd=SRV.sesPd||{};SRV.sesPd[t]={key:a.p_key,pid:p.id};return{data:{token:t,nombre:p.nombre}};},
+    ch_mi_disponibilidad:a=>{const se=(SRV.sesPd||{})[a.p_token],p=se&&SRV.personal.find(x=>x.id===se.pid&&x.activo);if(!p)return err('SESION','28000');
+      const ahora=SRV.ahoraMs||Date.now(),hoy=fechaPA(ahora),mas=(f,n)=>{const d=new Date(f+'T12:00:00');d.setDate(d.getDate()+n);return fechaPA(d.getTime());};SRV.disp=SRV.disp||[];
+      return{data:{nombre:p.nombre,posiciones:p.posiciones||[],puesto_def:p.puesto_def,hoy,cierre_manana:new Date(ahora).getHours()>=14,registro:(SRV.registros||[]).some(r=>r.persona_id===p.id),
+        dias:[1,2,3,4,5,6,7].map(n=>{const f=mas(hoy,n),d=SRV.disp.find(x=>x.key===se.key&&x.persona_id===p.id&&x.fecha===f);return{fecha:f,disponible:d?d.disponible:null,nota:d?d.nota:null};})}};},
+    ch_marcar_disponibilidad:a=>{const se=(SRV.sesPd||{})[a.p_token];if(!se)return err('SESION','28000');const ahora=SRV.ahoraMs||Date.now(),hoy=fechaPA(ahora),
+      dd=Math.round((new Date(a.p_fecha+'T12:00:00')-new Date(hoy+'T12:00:00'))/864e5);if(!(dd>=1&&dd<=7))return err('FECHA');if(dd===1&&new Date(ahora).getHours()>=14)return err('CERRADO');
+      SRV.disp=(SRV.disp||[]).filter(x=>!(x.key===se.key&&x.persona_id===se.pid&&x.fecha===a.p_fecha));
+      if(a.p_disponible!==null&&a.p_disponible!==undefined)SRV.disp.push({key:se.key,persona_id:se.pid,fecha:a.p_fecha,disponible:!!a.p_disponible,nota:(a.p_nota||'').trim().slice(0,120)||null});
+      return fns.ch_mi_disponibilidad({p_token:a.p_token});},
+    ch_personal_salir:a=>{if(SRV.sesPd)delete SRV.sesPd[a.p_token];return{data:null};},
+    ch_mis_datos:a=>{const se=(SRV.sesPd||{})[a.p_token],p=se&&SRV.personal.find(x=>x.id===se.pid&&x.activo);if(!p)return err('SESION','28000');const d=a.p_datos||{};
+      if(String(d.nombre||'').trim().length<3||String(d.telefono||'').replace(/\D/g,'').length<7)return err('DATOS');if(d.consentimiento!==true)return err('CONSENTIMIENTO');
+      SRV.registros=SRV.registros||[];const r=SRV.registros.find(x=>x.persona_id===p.id),f={nombre:d.nombre.trim(),telefono:String(d.telefono).replace(/[^0-9+]/g,''),zona:d.zona||'',emergencia:d.emergencia||'',datos:{bodega:d.bodega,temporal:d.temporal,previo:d.previo||[],equipos:d.equipos||[],certs:d.certs||[],dias:d.dias||[]}};
+      if(r)Object.assign(r,f);else SRV.registros.push({key:se.key,id:'rg'+Math.random().toString(36).slice(2,8),cedula:normCed(p.cedula),cedula_fin:null,...f,estado:'aprobado',persona_id:p.id,posiciones:p.posiciones||[p.puesto_def],equipos_ok:[],nota:null,revisado_por:'ya en el personal',creado:new Date().toISOString(),envios:1});
+      return fns.ch_mi_disponibilidad({p_token:a.p_token});},
+    ch_disponibilidad_tablero:a=>{const u=user(a.p_token);if(!u)return err('SESION','28000');if(!['admin','supervisor'].includes(u.rol))return err('PERMISO','42501');
+      const d0=new Date(a.p_fecha+'T12:00:00'),lun=new Date(d0);lun.setDate(d0.getDate()-((d0.getDay()+6)%7));const ini=fechaPA(lun.getTime()),fin=(()=>{const x=new Date(lun);x.setDate(x.getDate()+6);return fechaPA(x.getTime());})();
+      const horas=pid=>{const M=SRV.marcas.filter(m=>m.persona_id===pid&&!m.anulado&&m.fecha>=ini&&m.fecha<=fin).sort((x,y)=>Date.parse(x.ts)-Date.parse(y.ts));let h=0,st=null;
+        M.forEach(m=>{const t=Date.parse(m.ts);if(m.tipo==='entrada'||m.tipo==='regreso_almuerzo'){if(st==null)st=t;}else if(st!=null){h+=t-st;st=null;}});return Math.round(h/36e3)/100;};
+      return{data:SRV.personal.filter(p=>p.key===a.p_key&&p.activo&&(!['supervisor','responsable'].includes(p.puesto_def)||(p.posiciones||[]).length)).map(p=>{const d=(SRV.disp||[]).find(x=>x.key===a.p_key&&x.persona_id===p.id&&x.fecha===a.p_fecha),r=(SRV.registros||[]).find(x=>x.persona_id===p.id);
+        return{id:p.id,nombre:p.nombre,puesto_def:p.puesto_def,posiciones:p.posiciones||[],disponible:d?d.disponible:null,nota:d?d.nota:null,horas:horas(p.id),telefono:r?r.telefono:null};}).sort((x,y)=>x.nombre.localeCompare(y.nombre))};},
     ch_registro_enviar:a=>{if(!['ctrl_horas','ctrl_horas_test'].includes(a.p_key))return err('KEY');const c=normCed(a.p_cedula),d=a.p_datos||{};SRV.registros=SRV.registros||[];
       if(c.length<4||!/^[0-9A-Z-]+$/.test(c))return err('CEDULA');const nom=String(d.nombre||'').trim().slice(0,80),tel=String(d.telefono||'').replace(/[^0-9+]/g,'').slice(0,15);
       if(nom.length<3||tel.replace(/\D/g,'').length<7)return err('DATOS');if(d.consentimiento!==true)return err('CONSENTIMIENTO');
