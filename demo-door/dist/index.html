@@ -3725,6 +3725,53 @@ function revisarSinTurno(){
   emitirAviso('tur_sin_abrir',x.key,tit,cuerpo,{accion:'abrir'});
 }
 setInterval(revisarSinTurno,60000);
+// Cierre automático del turno: cuando todo el equipo marcó su salida (la última hace más de 5 min) y no hay líneas abiertas,
+// el turno se cierra solo a la hora de la última salida. Si quedan cantidades por poner, avisa y se cierra cuando se pongan.
+// Lo hace cualquier equipo abierto de un supervisor o del administrador (incluida la tablet de marcaje).
+const CIERRE_AUTO_MIN=5;
+let _cierreAuto=false;
+function cierreAutoListo(now){
+  now=now||Date.now(); const T=S.turno;
+  if(!T||IS_TV||!SESSION||!currentUser||!['admin','supervisor'].includes(currentUser.rol)||!_marcasCargadas||!(T.equipo||[]).length) return null;
+  if((S.lineas||[]).some(l=>!['cerrada','pendiente'].includes(l.estado))) return null;   // una línea abierta: el turno sigue
+  if(pendientesPlan().some(x=>x.estado==='tarde')) return null;                          // alguien avisó que llega tarde
+  let ult=0;
+  for(const c of T.equipo){
+    const M=marcasDe(c.id).filter(m=>m.fecha===T.fecha);
+    if(!M.length||M[M.length-1].tipo!=='salida') return null;                             // sin marcaje o todavía adentro
+    ult=Math.max(ult,msTs(M[M.length-1].ts));
+  }
+  if(now-ult<CIERRE_AUTO_MIN*60000) return null;
+  return {fin:Math.max(ult,T.inicio||0)};
+}
+async function cerrarTurnoAuto(){
+  if(_cierreAuto||!cierreAutoListo()) return false;
+  _cierreAuto=true;
+  try{
+    try{ if(await reload()) renderAll(); }catch(e){}
+    const x=cierreAutoListo(); if(!x) return false;
+    const T=S.turno, fin=x.fin;
+    if(S.tareasActivas.length){ cerrarActividad(T.equipo.map(c=>c.id).concat(S.tareasActivas.flatMap(t=>t.colaboradores.map(c=>c.id))),fin); await save(); }
+    const pend=pendientes().length;
+    if(pend){
+      const key='cierreauto_pend|'+T.id, tit='Todos marcaron salida: faltan '+pend+' cantidad'+(pend===1?'':'es'),
+        cuerpo='El turno del '+T.fecha+' se cerrará solo en cuanto pongas las cantidades pendientes.';
+      if(!enKiosco()&&!_avisosApp.some(a=>a.key===key)){ _avisosApp.unshift({key,titulo:tit,cuerpo,data:{accion:'pend'}}); pintarAvisosApp(); }
+      emitirAviso('tur_pend',key,tit,cuerpo,{accion:'pend'});
+      renderAll(); return false;
+    }
+    aplicarMarcasAlTurno();
+    const k=calcTurno({...T,fin},S.historial,[],fin);
+    S.turnosHistorial.push({...T,fin,historial:[...S.historial],justCausa:'',
+      justNota:'Cierre automático: todo el equipo marcó su salida (la última a las '+horaHM(fin)+') y no había líneas abiertas',
+      estado:'cerrado',cmp:1,cierreAuto:true,costoPagado:k.pagado,costoProductivo:k.productivo,costoPerdido:k.perdido});
+    S.turno=null; S.tareasActivas=[]; S.historial=[];
+    await save(); renderAll();
+    if(!enKiosco()) showToast('Turno del '+T.fecha+' cerrado automáticamente: todos marcaron salida (la última a las '+horaHM(fin)+')','info');
+    return true;
+  } finally { _cierreAuto=false; }
+}
+setInterval(()=>{ cerrarTurnoAuto().catch(e=>console.warn('Cierre automático:',e.message)); },60000);
 // Días sin turno: al terminar la jornada (desde las 17:30) y en los días siguientes, a quien marcó como supervisor,
 // ayudante general u operador y no marcó salida se le completa la jornada del horario base (servidor: ch_jornada_sin_turno).
 // La pide cualquier equipo de administrador o supervisor con la app abierta (la tablet de marcaje, por ejemplo).
@@ -4844,6 +4891,7 @@ async function cargarMarcas(){
   if(abrirPlanPorMarcaje()){ save(); renderAll(); }
   setTimeout(revisarSinTurno,0);
   if(aplicarMarcasAlTurno()) save();
+  setTimeout(()=>{ cerrarTurnoAuto().catch(()=>{}); },0);
   if(!document.getElementById('viewMarcaje').classList.contains('hidden')) renderKiosco();
   else if(S.turno) { renderEquipo(); updateBanner(); }
 }
