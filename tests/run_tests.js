@@ -205,10 +205,10 @@ async function newPage(browser, opts = {}) {
     const tot = () => { const R = construirReportes(null, { desde: mesAnt + '-01', hasta: mesAnt + '-31' }); return JSON.stringify(R.filter(x => ['Resumen Turnos', 'Líneas de producción', 'Producción diaria'].includes(x.nombre)).map(x => [x.filas[0], ...x.filas.slice(1).map(f => JSON.stringify(f)).sort()])); };
     const nPrev = gt.filter(t => (t.fecha || '').startsWith(mesAnt)).length;
     const antes = tot(), bytesAntes = JSON.stringify(SRV.rows[STATE_KEY].value).length; await listarArchivos();
-    r.candidatos = Object.keys(candidatosArchivo()).join() === mesAnt;
+    r.candidatos = Object.keys(candidatosArchivo()).includes(mesAnt);   // puede haber meses más viejos en los datos de prueba
     const res = await archivarMeses(true);
     const row = SRV.rows[STATE_KEY + '_arch_' + mesAnt], v = row && JSON.parse(row.value);
-    r.archiva = res.meses.length === 1 && v && v.fmt === 'gz' && v.turnos === nPrev + 2 && v.lineas === 1 + gl.filter(l => l.estado === 'cerrada' && (l.fecha || '').startsWith(mesAnt)).length;
+    r.archiva = res.meses.some(x => x.mes === mesAnt) && v && v.fmt === 'gz' && v.turnos === nPrev + 2 && v.lineas === 1 + gl.filter(l => l.estado === 'cerrada' && (l.fecha || '').startsWith(mesAnt)).length;
     r.respaldo = (SRV.respaldos || []).length === 1;
     const val = SRV.rows[STATE_KEY].value; r.liviana = !val.turnosHistorial.some(t => t.fecha.startsWith(mesAnt)) && !val.lineas.some(l => l.id === 'arL1') && JSON.stringify(val).length < bytesAntes;
     r.mismos = tot() === antes;   // en memoria sigue viéndose igual
@@ -1921,6 +1921,61 @@ async function newPage(browser, opts = {}) {
   ok(cav.sin, 'Convocatoria: a la hora límite, aviso de los que no han confirmado');
   ok(rg.errors.length === 0, 'Convocatoria sin errores JS (' + rg.errors.join(' | ') + ')');
   await rg.ctx.close();
+
+  // 16) Cierre automático del turno: todos marcaron salida y no hay líneas abiertas
+  const ca = await newPage(browser, { viewport: { width: 420, height: 900 } });
+  await ca.page.goto(BASE); await ca.page.waitForTimeout(500);
+  await ca.page.fill('#loginUser', 'admin'); await ca.page.fill('#loginPass', 'secreto1'); await ca.page.click('#loginBtn'); await ca.page.waitForTimeout(1200);
+  const cauto = await ca.page.evaluate(async () => {
+    const SRV = window.__SRV, hoy = hoyStr(), r = {}, ahora = Date.now();
+    const per = [['pa1', 'Ana Uno', 'operador'], ['pa2', 'Beto Dos', 'ag']];
+    per.forEach(([id, n, c]) => SRV.personal.push({ key: 'ctrl_horas_test', id, nombre: n, cedula: id, puesto_def: c, activo: true }));
+    const m = (id, pid, tipo, ms) => SRV.marcas.push({ id, key: 'ctrl_horas_test', persona_id: pid, nombre: pid, fecha: hoy, tipo, puesto: 'operador', ts: new Date(ms).toISOString(), anulado: false });
+    m(9001, 'pa1', 'entrada', ahora - 9 * 36e5); m(9002, 'pa2', 'entrada', ahora - 9 * 36e5);
+    await cargarPersonal(); await cargarMarcas();
+    S.turno = { id: 'tAuto', fecha: hoy, hora: '08:00', inicio: ahora - 9 * 36e5, jornada: 'completa', hpPorPersona: 8, horasProd: 16, tareasDia: [],
+      equipo: per.map(([id, n, c]) => ({ id, nombre: n, cargo: c, marcaje: true, marcas: [] })) };
+    S.tareasActivas = [{ id: 'taAuto', tareaId: 't2', tarea: 'Picking', clienteId: 'k2', cliente: 'Alicorp', colaboradores: [S.turno.equipo[0]], inicio: ahora - 3 * 36e5, prod: 60, unidad: 'caja', cantAcum: 120 }];
+    S.historial = []; S.lineas = (S.lineas || []).filter(l => l.estado === 'cerrada' || l.estado === 'pendiente'); await save();
+    // Uno sigue adentro: no se cierra
+    m(9003, 'pa1', 'salida', ahora - 20 * 60000); await cargarMarcas(); await cerrarTurnoAuto(); r.adentro = !!S.turno;
+    // Ya salieron los dos, pero la última salida fue hace 2 min: espera
+    m(9004, 'pa2', 'salida', ahora - 2 * 60000); await cargarMarcas(); await cerrarTurnoAuto(); r.espera = !!S.turno;
+    // Una línea abierta: no se cierra
+    SRV.marcas.find(x => x.id === 9004).ts = new Date(ahora - 10 * 60000).toISOString(); await cargarMarcas();
+    S.lineas = [...(S.lineas || []), { id: 'lAuto', fecha: hoy, nombre: 'Línea X', estado: 'corriendo', meta: 10, horas: 8, personas: [], pallets: [] }];
+    await cerrarTurnoAuto(); r.linea = !!S.turno;
+    S.lineas = S.lineas.filter(l => l.id !== 'lAuto'); await save();
+    r.dbg = { listo: cierreAutoListo(), turno: !!S.turno, lin: (S.lineas || []).filter(l => !['cerrada', 'pendiente'].includes(l.estado)).map(l => l.id + ':' + l.estado), plan: pendientesPlan().length,
+      m: S.turno && S.turno.equipo.map(c => marcasDe(c.id).filter(x => x.fecha === S.turno.fecha).map(x => x.tipo).join('>')) };
+    const tf = Date.now(); while (_cierreAuto && Date.now() - tf < 8000) await new Promise(z => setTimeout(z, 50)); r.esperaFlag = Date.now() - tf + ':' + _cierreAuto;
+    r.ok = await cerrarTurnoAuto() || !S.turno;
+    const t = S.turnosHistorial.find(x => x.id === 'tAuto');
+    r.cerrado = !S.turno && !!t && t.cierreAuto === true && Math.abs(t.fin - (ahora - 10 * 60000)) < 2000 && /Cierre automático/.test(t.justNota);
+    r.tarea = !!t && (t.historial || []).some(h => (h.id === 'taAuto' || h.tareaId === 't2') && Math.abs(h.fin - (ahora - 20 * 60000)) < 2000 && h.cant === 120);   // a la hora de SU salida
+    r.costos = !!t && t.costoPagado > 0;
+    return r; });
+  ok(cauto.adentro, 'Cierre automático: si alguien sigue adentro, el turno sigue abierto');
+  ok(cauto.espera, 'Cierre automático: espera ' + 5 + ' min después de la última salida');
+  ok(cauto.linea, 'Cierre automático: con una línea abierta, el turno sigue abierto');
+  ok(cauto.ok && cauto.cerrado && cauto.costos, 'Cierre automático: todos marcaron salida y no hay líneas: se cierra a la hora de la última salida');
+  ok(cauto.tarea, 'Cierre automático: la tarea en curso termina a la hora de la salida de quien la hacía, con lo que llevaba contado');
+  const cpend = await ca.page.evaluate(async () => {
+    const SRV = window.__SRV, hoy = hoyStr(), ahora = Date.now(), r = {};
+    SRV.marcas.push({ id: 9101, key: 'ctrl_horas_test', persona_id: 'pa1', nombre: 'pa1', fecha: hoy, tipo: 'entrada', puesto: 'operador', ts: new Date(ahora - 5 * 60000).toISOString(), anulado: false },
+      { id: 9102, key: 'ctrl_horas_test', persona_id: 'pa1', nombre: 'pa1', fecha: hoy, tipo: 'salida', puesto: 'operador', ts: new Date(ahora - 4 * 60000 + 1000).toISOString(), anulado: false });
+    S.turno = { id: 'tAuto2', fecha: hoy, hora: '08:00', inicio: ahora - 36e5, jornada: 'completa', hpPorPersona: 8, horasProd: 8, tareasDia: [], equipo: [{ id: 'pa1', nombre: 'Ana Uno', cargo: 'operador', marcaje: true, marcas: [] }] };
+    S.tareasActivas = [{ id: 'taP', tareaId: 't2', tarea: 'Picking', clienteId: 'k2', cliente: 'Alicorp', colaboradores: [S.turno.equipo[0]], inicio: ahora - 30 * 60000, prod: 60, unidad: 'caja' }];
+    S.historial = []; await save(); await cargarMarcas();
+    const t0 = Date.now; Date.now = () => t0() + 2 * 60000;   // pasan los 5 min
+    try { await cerrarTurnoAuto(); r.sigue = !!S.turno && pendientes().length === 1 && SRV.push.some(x => x.body && x.body.evento === 'tur_pend' && /cierreauto_pend/.test(x.body.ref));
+      const h = pendientes()[0]; completarCantidad(h, 40); delete h.cantPend; await save(); await cerrarTurnoAuto(); r.cierra = !S.turno && S.turnosHistorial.some(x => x.id === 'tAuto2');
+    } finally { Date.now = t0; }
+    return r; });
+  ok(cpend.sigue, 'Cierre automático: si faltan cantidades, avisa al supervisor y espera');
+  ok(cpend.cierra, 'Cierre automático: al poner la cantidad, el turno se cierra solo');
+  ok(ca.errors.length === 0, 'Cierre automático sin errores JS (' + ca.errors.join(' | ') + ')');
+  await ca.ctx.close();
 
   await browser.close();
   console.log(fails ? `\n${fails} FALLAS` : '\nTODO OK');
