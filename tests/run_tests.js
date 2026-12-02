@@ -1920,6 +1920,42 @@ async function newPage(browser, opts = {}) {
   ok(cav.rz && cav.pedro && cav.badge2 === 0 && cav.plan2, 'Convocatoria: el reemplazo entra a la misma convocatoria y al plan; el aviso queda resuelto');
   ok(cav.sin, 'Convocatoria: a la hora límite, aviso de los que no han confirmado');
   ok(rg.errors.length === 0, 'Convocatoria sin errores JS (' + rg.errors.join(' | ') + ')');
+  // 17) Actualizar datos ya registrados + datos de pago (banco, tipo de cuenta, número)
+  const pgo = await rg.page.evaluate(async () => {
+    const SRV = window.__SRV, r = {}, txt = () => document.getElementById('regApp').textContent;
+    regInicio(); document.getElementById('rg_ced').value = '8-912-1457'; await rgConsultar();
+    r.boton = /Actualizar mis datos/.test(txt());
+    await editarMisDatos(); r.precarga = _rg.paso === 'datos' && document.getElementById('rg_nombre').value === 'María Fernanda Castillo' && document.getElementById('rg_telefono').value === '66123478' && /Celular \(con WhatsApp\)/.test(txt());
+    document.getElementById('rg_banco').value = 'Banco General'; rgLeer(); rgIr('exp'); r.faltaCuenta = /número de cuenta/.test(_rg.err);
+    rgSet('tipoCuenta', 'ahorros'); document.getElementById('rg_cuenta').value = '04-12-01-123456-7'; rgIr('exp'); rgIr('final');
+    document.getElementById('rg_cons').checked = true; await rgEnviar();
+    const reg = () => SRV.registros.find(x => x.nombre.startsWith('María'));
+    r.guardo = reg().banco === 'Banco General' && reg().tipo_cuenta === 'ahorros' && reg().cuenta === '04-12-01-1234567'.replace(/(\d{6})(\d)$/, '$1-$2') || reg().cuenta === '04-12-01-123456-7';
+    r.volver = /Volver a mi disponibilidad/.test(txt());
+    // Segunda vez: la cuenta se ve con sus últimos 4 dígitos; si no se escribe, se conserva
+    await cargarMiDisp(); await editarMisDatos(); r.fin4 = /terminada en 4567/.test(txt()) && document.getElementById('rg_cuenta').value === '';
+    document.getElementById('rg_telefono').value = '6699-0000'; rgIr('exp'); rgIr('final'); document.getElementById('rg_cons').checked = true; await rgEnviar();
+    r.conserva = reg().telefono === '66990000' && reg().cuenta === '04-12-01-123456-7';
+    let e = ''; try { await rpc('ch_mis_datos', { p_token: _rg.ses.token, p_datos: { nombre: 'María F', telefono: '66990000', consentimiento: true, cuenta: '123456789' } }); } catch (x) { e = x.message; } r.servidorPide = /PAGO/.test(e);
+    rgSalir();
+    // Quien está en revisión actualiza con su cédula (sin ver lo guardado)
+    await rpc('ch_registro_enviar', { p_key: STATE_KEY, p_cedula: '8-777-1', p_datos: { nombre: 'Rosa Revisión', telefono: '66112233', zona: 'Panamá', consentimiento: true } });
+    regInicio(); document.getElementById('rg_ced').value = '8-777-1'; await rgConsultar(); r.revBoton = /Actualizar mis datos/.test(txt()) && /escribe todos tus datos otra vez/.test(txt());
+    await rpc('ch_registro_enviar', { p_key: STATE_KEY, p_cedula: '8-777-1', p_datos: { nombre: 'Rosa Revisión', telefono: '66112233', zona: 'Panamá', consentimiento: true, banco: 'Banistmo', tipoCuenta: 'corriente', cuenta: '0101999888' } });
+    const ro = SRV.registros.find(x => x.nombre === 'Rosa Revisión'); r.revGuardo = ro.banco === 'Banistmo' && ro.cuenta === '0101999888'; rgSalir();
+    // El supervisor ve la cuenta con sus últimos 4; el administrador, completa
+    await cargarCandidatos(true); const cs = _cand.L.find(x => x.nombre.startsWith('María')); r.sup = cs.cuenta === '••••4567';
+    abrirCandidato(cs.id); await new Promise(z => setTimeout(z, 150)); r.ficha = /Banco General · ahorros · ••••4567/.test(document.getElementById('cdBody').textContent); hideModal('modalCandidato');
+    const ta = (await window.supabase.createClient().rpc('ch_login', { p_username: 'admin', p_pass: 'secreto1' })).data.token;
+    const la = await rpc('ch_registro_list', { p_token: ta, p_key: STATE_KEY }); r.admin = la.find(x => x.nombre.startsWith('María')).cuenta === '04-12-01-123456-7';
+    return r; });
+  ok(pgo.boton && pgo.precarga, 'Mis datos: quien ya está en el personal entra con su cédula y ve sus datos para actualizarlos');
+  ok(pgo.faltaCuenta && pgo.guardo && pgo.volver, 'Mis datos: guarda banco, tipo de cuenta y número de cuenta (los tres juntos)');
+  ok(pgo.fin4 && pgo.conserva, 'Mis datos: la cuenta se muestra con sus últimos 4 dígitos y se conserva si no se escribe otra');
+  ok(pgo.servidorPide, 'Mis datos: el servidor no acepta una cuenta sin banco ni tipo');
+  ok(pgo.revBoton && pgo.revGuardo, 'Registro en revisión: puede volver a enviar sus datos con la cuenta');
+  ok(pgo.sup && pgo.ficha && pgo.admin, 'Candidatos: el supervisor ve la cuenta con sus últimos 4 dígitos; el administrador, completa');
+  ok(rg.errors.length === 0, 'Datos de pago sin errores JS (' + rg.errors.join(' | ') + ')');
   await rg.ctx.close();
 
   // 16) Cierre automático del turno: todos marcaron salida y no hay líneas abiertas

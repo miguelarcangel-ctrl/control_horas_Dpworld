@@ -509,7 +509,7 @@ body.con-sel .avisos-app{bottom:90px}
 .rg-pasos{display:flex;gap:6px}.rg-pasos i{flex:1;height:6px;border-radius:3px;background:var(--b1)}.rg-pasos i.on{background:var(--green)}
 .rg-q{border:1.5px solid var(--b1);border-radius:12px;padding:10px 12px;background:var(--card);display:flex;flex-direction:column;gap:8px}
 .rg-q>b{font-size:.92rem;color:var(--t)}.rg-q .ops{display:flex;gap:8px;flex-wrap:wrap}.rg-q .field{margin:0}
-.dsp-b{min-width:64px;height:44px;border-radius:10px;border:1.5px solid var(--b2);background:transparent;font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:1rem;text-transform:uppercase;color:var(--t3);cursor:pointer}
+.dsp-b{min-width:64px;padding:0 14px;height:44px;border-radius:10px;border:1.5px solid var(--b2);background:transparent;font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:1rem;text-transform:uppercase;color:var(--t3);cursor:pointer}
 .dsp-b.si{background:rgba(5,150,220,.14);border-color:var(--green);color:var(--green)}
 .dsp-b.no{background:rgba(229,62,62,.10);border-color:#E53E3E;color:#E53E3E}
 .dsp-ley{border:1.5px solid var(--b2);border-left:4px solid var(--indigo,#1B3F95);border-radius:10px;padding:10px 12px;font-size:.84rem;color:var(--t2);background:var(--card)}
@@ -2594,10 +2594,12 @@ const RG_PREVIO={dpworld:'Door Logistic',door:'Door Logistic'};
 const RG_EQUIPOS={pallet_jack:'Pallet jack',montacargas:'Montacargas',reach:'Reach'};
 const RG_CERTS={licencia_montacargas:'Licencia de montacargas',curso_seguridad:'Curso de seguridad'};
 const RG_DIAS={lun:'Lun',mar:'Mar',mie:'Mié',jue:'Jue',vie:'Vie',sab:'Sáb',dom:'Dom'};
-const RG_ERR={CERRADO:'Para mañana ya no se puede marcar: cerró a las 2:00 p. m. Habla con el supervisor.',FECHA:'Ese día no se puede marcar.',CEDULA:'Revisa tu cédula.',DATOS:'Faltan datos: nombre y un teléfono válido.',CONSENTIMIENTO:'Para enviar tu registro debes marcar la autorización.',
+const RG_ERR={PAGO:'Revisa los datos de pago: banco, tipo de cuenta y número de cuenta.',CERRADO:'Para mañana ya no se puede marcar: cerró a las 2:00 p. m. Habla con el supervisor.',FECHA:'Ese día no se puede marcar.',CEDULA:'Revisa tu cédula.',DATOS:'Faltan datos: nombre y un teléfono válido.',CONSENTIMIENTO:'Para enviar tu registro debes marcar la autorización.',
   LIMITE:'Hay muchos registros en este momento. Intenta de nuevo en una hora.',YA_REVISADO:'Tu registro ya fue revisado por un supervisor.'};
 let _rg={paso:'cedula',ced:'',d:{},err:'',ocupado:false,estado:'',personal:false};
-const rgNuevoD=()=>({nombre:'',telefono:'',zona:'',emergencia:'',bodega:null,bodegaTiempo:'',temporal:null,previo:[],equipos:[],certs:[],dias:[],consentimiento:false});
+const rgNuevoD=()=>({nombre:'',telefono:'',zona:'',emergencia:'',banco:'',tipoCuenta:'',cuenta:'',cuentaFin:'',bodega:null,bodegaTiempo:'',temporal:null,previo:[],equipos:[],certs:[],dias:[],consentimiento:false});
+const RG_BANCOS=['Banco General','Banistmo','BAC Credomatic','Banco Nacional de Panamá','Caja de Ahorros','Global Bank','Multibank','Banesco','Scotiabank','Credicorp Bank','Davivienda','St. Georges Bank','Towerbank','Banco Aliado','Banco Delta','Unibank','Banisi','Prival Bank','Mercantil Banco','Otro'];
+const RG_TIPOS={ahorros:'Ahorros',corriente:'Corriente'};
 function esRegistroURL(){ return /\/registro\/?$/.test(location.pathname)||QS.has('registro'); }
 function linkRegistro(){
   const local=/^(localhost|127\.)/.test(location.hostname)||location.protocol==='file:', prueba=QS.get('datos')==='prueba';
@@ -2611,7 +2613,7 @@ function regInicio(){ _rg={paso:'cedula',ced:'',d:rgNuevoD(),err:'',ocupado:fals
 function rgSalir(){ mostrarRG(false); if(_rg.ses){ const t=_rg.ses.token; _rg.ses=null; try{ localStorage.removeItem(PD_KEY); }catch(e){} rpc('ch_personal_salir',{p_token:t}).catch(()=>{}); }
   if(esRegistroURL()) try{ history.replaceState(null,'',location.pathname.replace(/registro\/?$/,'')+(QS.get('datos')?'?datos='+QS.get('datos'):'')); }catch(e){} }
 function rgLeer(){   // lo escrito pasa a _rg.d antes de repintar
-  ['nombre','telefono','zona','emergencia'].forEach(k=>{ const e=document.getElementById('rg_'+k); if(e) _rg.d[k]=e.value; });
+  ['nombre','telefono','zona','emergencia','banco','cuenta'].forEach(k=>{ const e=document.getElementById('rg_'+k); if(e) _rg.d[k]=e.value; });
   const c=document.getElementById('rg_cons'); if(c) _rg.d.consentimiento=c.checked;
   const ce=document.getElementById('rg_ced'); if(ce) _rg.ced=ce.value;
   const t=document.getElementById('rg_bodegaTiempo'); if(t) _rg.d.bodegaTiempo=t.value;
@@ -2622,7 +2624,11 @@ function rgIr(paso){ rgLeer(); _rg.err=''; const d=_rg.d;
   if(paso==='exp'&&_rg.paso==='datos'){
     if(d.nombre.trim().length<3) _rg.err='Escribe tu nombre completo.';
     else if(d.telefono.replace(/\D/g,'').length<7) _rg.err='Escribe un teléfono válido (con WhatsApp).';
-    else if(!d.zona) _rg.err='Elige la zona donde vives.'; }
+    else if(!d.zona) _rg.err='Elige la zona donde vives.';
+    else{ const nc=(d.cuenta||'').replace(/\D/g,'');
+      if(nc&&nc.length<5) _rg.err='Revisa el número de cuenta.';
+      else if(nc&&(!d.banco||!d.tipoCuenta)) _rg.err='Elige el banco y el tipo de cuenta.';
+      else if(!nc&&!d.cuentaFin&&(d.banco||d.tipoCuenta)) _rg.err='Escribe el número de cuenta (o deja los datos de pago en blanco).'; } }
   if(paso==='final'&&_rg.paso==='exp'){
     if(d.bodega===null) _rg.err='Responde si has trabajado en una bodega.';
     else if(d.bodega&&!d.bodegaTiempo) _rg.err='Elige cuánto tiempo trabajaste en bodega.';
@@ -2673,14 +2679,20 @@ function renderRG(){
       aprobado:['Ya estás aprobado','Ya eres parte de nuestro personal. Pronto podrás marcar aquí los días que puedes trabajar y recibir tus convocatorias.'],
       cerrado:['Tu registro ya fue revisado','Si tienes dudas, habla con el supervisor de la bodega.']}[_rg.estado]||['',''];
     h=`<div class="la-h">${E[0]}</div><div class="li-sub">${E[1]}</div>
-      ${_rg.estado==='revision'?`<button type="button" class="btn btn-ghost btn-full" onclick="_rg.d=rgNuevoD();rgIr('datos')">Actualizar mis datos</button>`:''}${salir}`;
+      ${_rg.estado==='revision'?`<div class="li-sub">Si cambió algún dato, puedes enviarlo de nuevo: escribe todos tus datos otra vez. Si dejas la cuenta en blanco, conservamos la que ya nos diste.</div>
+        <button type="button" class="btn btn-green btn-full rg-big" onclick="_rg.d=rgNuevoD();rgIr('datos')">Actualizar mis datos</button>`:''}${salir}`;
   } else if(P==='datos'){
     h=`${barra(1)}<div class="la-h">Tus datos</div><div class="li-sub">Paso 1 de 3</div>
       ${_rg.personal?'<div class="dsp-ley">Ya estás en nuestro personal. Completa tus datos para recibir convocatorias.</div>':''}
       <div class="field"><label for="rg_nombre">Nombre completo</label><input id="rg_nombre" maxlength="80" autocomplete="name" value="${esc(d.nombre)}"></div>
-      <div class="field"><label for="rg_telefono">Teléfono con WhatsApp</label><input id="rg_telefono" maxlength="15" inputmode="tel" autocomplete="tel" placeholder="6000-0000" value="${esc(d.telefono)}"></div>
+      <div class="field"><label for="rg_telefono">Celular (con WhatsApp)</label><input id="rg_telefono" maxlength="15" inputmode="tel" autocomplete="tel" placeholder="6000-0000" value="${esc(d.telefono)}"></div>
       <div class="field"><label for="rg_zona">Zona donde vives</label><select id="rg_zona"><option value="">Elige tu zona</option>${RG_ZONAS.map(z=>`<option${d.zona===z?' selected':''}>${z}</option>`).join('')}</select></div>
       <div class="field"><label for="rg_emergencia">Contacto de emergencia (nombre y teléfono)</label><input id="rg_emergencia" maxlength="120" value="${esc(d.emergencia)}"></div>
+      <div class="rg-q"><b>Datos para tu pago (opcional)</b>
+        ${d.cuentaFin?`<div class="li-sub">Tenemos tu cuenta terminada en <b>${esc(d.cuentaFin)}</b>. Escribe una nueva solo si cambió.</div>`:''}
+        <div class="field"><label for="rg_banco">Banco</label><select id="rg_banco"><option value="">Elige tu banco</option>${RG_BANCOS.map(b=>`<option${d.banco===b?' selected':''}>${b}</option>`).join('')}</select></div>
+        <div class="field"><label>Tipo de cuenta</label><div class="ops">${Object.entries(RG_TIPOS).map(([k,t])=>`<button type="button" class="dsp-b${d.tipoCuenta===k?' si':''}" onclick="rgSet('tipoCuenta','${k}')">${t}</button>`).join('')}</div></div>
+        <div class="field"><label for="rg_cuenta">Número de cuenta</label><input id="rg_cuenta" maxlength="30" inputmode="numeric" autocomplete="off" placeholder="${d.cuentaFin?'Déjalo en blanco para conservar la que tenemos':'Solo números'}" value="${esc(d.cuenta)}"></div></div>
       ${err}<button type="button" class="btn btn-green btn-full rg-big" onclick="rgIr('exp')">Siguiente</button>
       <button type="button" class="btn btn-ghost" onclick="${_rg.ses?'cargarMiDisp()':"rgIr('cedula')"}">Atrás</button>`;
   } else if(P==='exp'){
@@ -2697,7 +2709,7 @@ function renderRG(){
     h=`${barra(3)}<div class="la-h">Último paso</div><div class="li-sub">Paso 3 de 3</div>
       <div class="asig-ttl">¿Qué días de la semana sueles estar disponible?</div>${chips('dias',RG_DIAS)}
       <div class="dsp-ley">Registrarte <b>no es una contratación ni una convocatoria</b>. Un supervisor revisará tus datos; si te aprueba, con esta misma cédula podrás marcar tu disponibilidad y recibir convocatorias.</div>
-      <label class="rg-ck"><input type="checkbox" id="rg_cons"${d.consentimiento?' checked':''}><span>Autorizo a Door Logistic a guardar mis datos personales para fines de reclutamiento y convocatoria de personal, según la Ley 81 de 2019. Puedo pedir que los borren cuando quiera, a través del supervisor.</span></label>
+      <label class="rg-ck"><input type="checkbox" id="rg_cons"${d.consentimiento?' checked':''}><span>Autorizo a Door Logistic a guardar mis datos personales para fines de reclutamiento, convocatoria y pago, según la Ley 81 de 2019. Puedo pedir que los borren cuando quiera, a través del supervisor.</span></label>
       ${err}<button type="button" class="btn btn-green btn-full rg-big" onclick="rgEnviar()"${dis}>Enviar registro</button>
       <button type="button" class="btn btn-ghost" onclick="rgIr('exp')">Atrás</button>`;
   } else if(P==='disp'){ h=htmlMiDisp();
@@ -2734,7 +2746,7 @@ function htmlMiDisp(){
     ${(D.convocatorias||[]).length?`<div class="asig-ttl">Mis convocatorias</div>${htmlMisConv(D)}`:''}
     ${!D.push?`<button type="button" class="btn btn-ghost btn-full" onclick="activarAvisosPersonal()">Recibir mis convocatorias en este teléfono</button>`:''}
     <div class="dsp-ley"><b>Marcar disponible no es una convocatoria.</b> Solo vale la convocatoria que te envíe el supervisor y que tú confirmes.</div>
-    ${!D.registro?`<button type="button" class="btn btn-ghost btn-full" onclick="_rg.personal=true;_rg.d=rgNuevoD();_rg.d.nombre=_rg.disp.nombre||'';rgIr('datos')">Completar mis datos de contacto</button>`:''}
+    <button type="button" class="btn btn-ghost btn-full" onclick="editarMisDatos()">${D.registro?'Actualizar mis datos (celular, cuenta para el pago…)':'Completar mis datos de contacto y de pago'}</button>
     ${pos.length?`<div class="asig-ttl">Tus posiciones (las define el supervisor)</div><div class="chip-wrap">${pos.map(x=>`<span class="chip selected">${esc(nombrePos(x))}</span>`).join('')}</div>`:''}
     <div class="asig-ttl">Próximos 7 días</div>${err}
     ${D.dias.map((x,i)=>{ const cerr=x.fecha===manana&&D.cierre_manana, dis=cerr||_rg.ocupado?' disabled':'';
@@ -2755,6 +2767,16 @@ async function marcarMiDia(fecha, disp, nota){
   _rg.ocupado=false; renderRG();
 }
 
+// Con su sesión: trae lo que tiene guardado (la cuenta solo con sus últimos 4 dígitos) y abre el formulario
+async function editarMisDatos(){
+  if(!_rg.ses||_rg.ocupado) return; _rg.ocupado=true; _rg.err='';
+  let g=null; try{ g=await rpc('ch_mis_datos_get',{p_token:_rg.ses.token}); }catch(e){ if(/SESION/.test(e.message)){ _rg.ocupado=false; return cargarMiDisp(); } }
+  _rg.ocupado=false; const d=rgNuevoD(), x=(g&&g.datos)||{};
+  Object.assign(d,{nombre:(g&&g.nombre)||_rg.disp.nombre||'',telefono:(g&&g.telefono)||'',zona:(g&&g.zona)||'',emergencia:(g&&g.emergencia)||'',
+    banco:(g&&g.banco)||'',tipoCuenta:(g&&g.tipoCuenta)||'',cuentaFin:(g&&g.cuentaFin)||'',
+    bodega:x.bodega===undefined?null:x.bodega,bodegaTiempo:x.bodegaTiempo||'',temporal:x.temporal===undefined?null:x.temporal,previo:x.previo||[],equipos:x.equipos||[],certs:x.certs||[],dias:x.dias||[]});
+  _rg.d=d; _rg.personal=!(_rg.disp&&_rg.disp.registro); _rg.paso='datos'; renderRG(); document.getElementById('regApp').scrollTop=0;
+}
 // ── Tablero de disponibilidad (supervisores y administrador) ──
 let _disp={fecha:null,pos:'',L:null,err:'',cargando:false,ts:0,sel:new Set()};
 async function cargarDispTablero(forzar){
@@ -3030,7 +3052,8 @@ function pintarCandidato(){
   const aprobado=c.estado==='aprobado', saludo=c.nombre.split(' ')[0];
   const msg=aprobado?`Hola ${saludo}, te habla el supervisor de Door Logistic. Tu registro fue aprobado. Desde ahora te convocaremos por la app y por este WhatsApp.`:`Hola ${saludo}, te habla el supervisor de Door Logistic sobre tu registro de personal.`;
   document.getElementById('cdBody').innerHTML=`<div class="cv-card" style="border-color:var(--b1)">
-      ${fila('Cédula','termina en '+esc(c.cedula_fin||'—'))}${fila('Teléfono',esc(c.telefono||'—'))}${fila('Zona',esc(c.zona||'—'))}${fila('Emergencia',esc(c.emergencia||'—'))}
+      ${fila('Cédula','termina en '+esc(c.cedula_fin||'—'))}${fila('Celular',esc(c.telefono||'—'))}${fila('Zona',esc(c.zona||'—'))}${fila('Emergencia',esc(c.emergencia||'—'))}
+      ${fila('Cuenta para el pago',c.cuenta?esc(c.banco||'')+' · '+esc((RG_TIPOS[c.tipo_cuenta]||'').toLowerCase())+' · '+esc(c.cuenta):'No la ha dado')}
       ${fila('Bodega',d.bodega?'Sí · '+(RG_TIEMPO[d.bodegaTiempo]||'').toLowerCase():'No')}${fila('Empresa temporal',d.temporal?'Sí':'No')}
       ${fila('Con nosotros',`<span style="color:${c.turnos>0||c.en_personal?'var(--green)':'inherit'}">${esc(previo)}</span>`)}
       ${fila('Equipos',(d.equipos||[]).map(e=>RG_EQUIPOS[e]).join(', ')||'Ninguno')}${fila('Certificaciones',(d.certs||[]).map(x=>RG_CERTS[x]).join(', ')||'Ninguna')}
