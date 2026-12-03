@@ -134,7 +134,7 @@ async function newPage(browser, opts = {}) {
     r.pantalla = !!box && /Detalle de tareas/.test(box.querySelector('.rep-tit').textContent) && box.querySelectorAll('.rep-tabla tbody tr').length > 0 && !box.querySelector('.rep-lista');
     irTab('rep:turnos'); r.cambia = /Resumen de turnos/.test(document.querySelector('.rep-tit').textContent) && navKey() === 'rep:turnos';
     await descargarReporte('turnos'); r.uno = window.__xlsx.w.s.length === 1 && window.__xlsx.w.s[0][0] === 'Resumen de turnos' && /^Resumen_de_turnos_/.test(window.__xlsx.n);
-    await descargarReporte(''); r.todos = window.__xlsx.w.s.length === REPORTES.length;
+    await descargarReporte(''); r.todos = window.__xlsx.w.s.length === REPORTES.filter(x => x.id !== 'pago').length;
     // asistencia general y detallada por rango
     irTab('rep:asisGeneral'); await new Promise(res => setTimeout(res, 120));
     const T = tablasReporte(), G = T.asisGeneral || [[]];
@@ -1696,7 +1696,7 @@ async function newPage(browser, opts = {}) {
     const T = tabsDe(CATS.find(c => c.id === 'productividad')).map(x => x[0]), Rp = tabsDe(CATS.find(c => c.id === 'reporteria')).map(x => x[1]);
     irTab('rep:clientes'); const box = document.getElementById('repBox');
     const R = construirReportes(null, {});
-    return { tab: T.length === 0 && Rp.length === REPORTES.length && Rp.includes('Horas por cliente'), ve: !!box && /Horas por cliente/.test(box.querySelector('.rep-tit').textContent),
+    return { tab: T.length === 0 && Rp.length === REPORTES.filter(r => !r.soloAdmin).length && !Rp.includes('Datos de pago del personal') && Rp.includes('Horas por cliente'), ve: !!box && /Horas por cliente/.test(box.querySelector('.rep-tit').textContent),
       sinCostos: !R.some(r => (r.filas[0] || []).some(c => /costo|\(\$\)|pagado|perdido/i.test(c))) && R.some(r => r.nombre === 'Horas por cliente') && !/\$/.test(box.querySelector('thead').textContent) };
   });
   ok(rsup.tab && rsup.ve, 'supervisor: ve el submenú Reportería completo (sin los tableros de costos)');
@@ -1956,6 +1956,22 @@ async function newPage(browser, opts = {}) {
   ok(pgo.revBoton && pgo.revGuardo, 'Registro en revisión: puede volver a enviar sus datos con la cuenta');
   ok(pgo.sup && pgo.ficha && pgo.admin, 'Candidatos: el supervisor ve la cuenta con sus últimos 4 dígitos; el administrador, completa');
   ok(rg.errors.length === 0, 'Datos de pago sin errores JS (' + rg.errors.join(' | ') + ')');
+  // Reportería · Datos de pago (solo administrador, con la cuenta completa)
+  const rpg = await rg.page.evaluate(async () => {
+    const r = {}; r.supNo = !tabsDe(CATS.find(c => c.id === 'reporteria')).some(x => x[0] === 'rep:pago');
+    const ta = (await window.supabase.createClient().rpc('ch_login', { p_username: 'admin', p_pass: 'secreto1' })).data.token;
+    const ses = SESSION, cu = currentUser; SESSION = { ...ses, token: ta }; currentUser = { ...cu, rol: 'admin' }; _cand.L = null; await cargarPersonal();
+    r.adminSi = tabsDe(CATS.find(c => c.id === 'reporteria')).some(x => x[0] === 'rep:pago');
+    irTab('rep:pago'); await new Promise(z => setTimeout(z, 500));
+    const box = document.getElementById('repBox').textContent, T = tablasReporte().pago || [];
+    r.tabla = /Datos de pago del personal/.test(box) && /Número de cuenta/.test(box) && T.some(f => f[0].startsWith('María') && f[5] === 'Banco General' && f[6] === 'Ahorros' && f[7] === '04-12-01-123456-7');
+    r.sinDatos = T.some(f => /sin datos/.test(f[3]));
+    await descargarReporte('pago'); r.excel = window.__xlsx && /^Datos_de_pago_/.test(window.__xlsx.n) && window.__xlsx.w.s.length === 1;
+    await descargarReporte(''); r.todosSinPago = !window.__xlsx.w.s.some(x => /pago/i.test(x[0]));
+    SESSION = ses; currentUser = cu; _cand.L = null; setNav('supervisor'); return r; });
+  ok(rpg.supNo && rpg.adminSi, 'Reportería · Datos de pago: solo el administrador lo ve');
+  ok(rpg.tabla && rpg.sinDatos, 'Reportería · Datos de pago: banco, tipo y cuenta completa; quien no los ha dado sale «sin datos»');
+  ok(rpg.excel && rpg.todosSinPago, 'Reportería · Datos de pago: se descarga en Excel (y no va en «Descargar todos»)');
   await rg.ctx.close();
 
   // 16) Cierre automático del turno: todos marcaron salida y no hay líneas abiertas
@@ -1963,7 +1979,7 @@ async function newPage(browser, opts = {}) {
   await ca.page.goto(BASE); await ca.page.waitForTimeout(500);
   await ca.page.fill('#loginUser', 'admin'); await ca.page.fill('#loginPass', 'secreto1'); await ca.page.click('#loginBtn'); await ca.page.waitForTimeout(1200);
   const cauto = await ca.page.evaluate(async () => {
-    const SRV = window.__SRV, hoy = hoyStr(), r = {}, ahora = Date.now();
+    const SRV = window.__SRV, r = {}, ahora = Date.now(), hoy = fechaLocal(new Date(ahora - 9 * 36e5));   // la fecha de la entrada: las horas no dependen de la hora de la prueba
     const per = [['pa1', 'Ana Uno', 'operador'], ['pa2', 'Beto Dos', 'ag']];
     per.forEach(([id, n, c]) => SRV.personal.push({ key: 'ctrl_horas_test', id, nombre: n, cedula: id, puesto_def: c, activo: true }));
     const m = (id, pid, tipo, ms) => SRV.marcas.push({ id, key: 'ctrl_horas_test', persona_id: pid, nombre: pid, fecha: hoy, tipo, puesto: 'operador', ts: new Date(ms).toISOString(), anulado: false });
@@ -1994,7 +2010,7 @@ async function newPage(browser, opts = {}) {
   ok(cauto.adentro, 'Cierre automático: si alguien sigue adentro, el turno sigue abierto');
   ok(cauto.espera, 'Cierre automático: espera ' + 5 + ' min después de la última salida');
   ok(cauto.linea, 'Cierre automático: con una línea abierta, el turno sigue abierto');
-  ok(cauto.ok && cauto.cerrado && cauto.costos, 'Cierre automático: todos marcaron salida y no hay líneas: se cierra a la hora de la última salida');
+  ok(cauto.ok && cauto.cerrado && cauto.costos, 'Cierre automático: todos marcaron salida y no hay líneas: se cierra a la hora de la última salida' + (cauto.ok && cauto.cerrado && cauto.costos ? '' : ' ' + JSON.stringify(cauto)));
   ok(cauto.tarea, 'Cierre automático: la tarea en curso termina a la hora de la salida de quien la hacía, con lo que llevaba contado');
   const cpend = await ca.page.evaluate(async () => {
     const SRV = window.__SRV, hoy = hoyStr(), ahora = Date.now(), r = {};
