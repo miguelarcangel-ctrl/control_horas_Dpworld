@@ -8,7 +8,11 @@ const SHOTS = path.join(__dirname, 'shots'); fs.mkdirSync(SHOTS, { recursive: tr
 let fails = 0;
 // Navegación por el menú desplegable (línea gráfica común): abre el menú y elige la sección
 // Menú por categorías: si el nombre es una fila del menú la toca; si es una pestaña, entra por su categoría y toca la pestaña
-const irA = async (page, label) => { await page.click('.dpw-burger');
+const irA = async (page, label) => {
+  // T7: si es una pantalla dentro de una fila con pestañas (Catálogos, Indicadores, Convocatoria y candidatos, Reportes), se abre por su pestaña
+  const enFila = await page.evaluate(l => { for (const c of CATS) { const x = tabsDe(c).find(t => t[1] === l && t[5]); if (x) { irTab(x[0]); return true; } } return false; }, label);
+  if (enFila) return;
+  await page.click('.dpw-burger');
   const it = page.locator(`.dpw-item:has-text("${label}")`).first();
   if (await it.count()) {   // si está dentro de un submenú cerrado, primero se despliega
     if (!(await it.isVisible())) await page.evaluate(l => { const b = [...document.querySelectorAll('.dpw-item')].find(x => x.textContent.includes(l)), sub = b && b.closest('.dpw-sub');
@@ -126,11 +130,13 @@ async function newPage(browser, opts = {}) {
   ok(x.length === 13, 'Excel con 13 hojas: ' + x.join(', '));
   const rp = await page.evaluate(async () => {
     const r = {}; _rep = { id: 'asisGeneral', desde: '', hasta: '' };
-    // el menú lleva el submenú «Reportería» con cada reporte
-    pintarMenu(); const sub = [...document.querySelectorAll('.dpw-gbtn')].find(b => /Reportería/.test(b.textContent));
-    r.submenu = !!sub && document.querySelectorAll('#dpwItems .dpw-item').length > 0 && REPORTES.every(x => document.querySelector('#dpwItems [data-dpw-id="rep:' + x.id + '"], #dpwItems .dpw-item') );
-    r.filas = [...document.querySelectorAll('#dpwItems .dpw-item')].map(b => b.textContent);
+    // T7: «Reportes» es una sola fila del menú; dentro, el catálogo por bloques con cada reporte (sin selector repetido)
+    pintarMenu(); const sub = [...document.querySelectorAll('.dpw-gbtn')].find(b => /Reportes/.test(b.textContent));
+    const filasRep = [...document.querySelectorAll('#dpwItems .dpw-item')].filter(b => /Reportes|Asistencia general|Detalle de tareas/.test(b.textContent));
     irTab('rep:tareas'); const box = document.getElementById('repBox');
+    r.submenu = !!sub && filasRep.length === 1 && reportesVisibles().every(x => box.querySelector('.rep-cat').textContent.includes(nombreReporte(x))) && !box.querySelector('select[onchange*="rep:"]')
+      && /Reportes › Detalle de tareas/.test(document.getElementById('catBar').textContent);
+    r.filas = [...document.querySelectorAll('#dpwItems .dpw-item')].map(b => b.textContent);
     r.pantalla = !!box && /Detalle de tareas/.test(box.querySelector('.rep-tit').textContent) && box.querySelectorAll('.rep-tabla tbody tr').length > 0 && !box.querySelector('.rep-lista');
     irTab('rep:turnos'); r.cambia = /Resumen de turnos/.test(document.querySelector('.rep-tit').textContent) && navKey() === 'rep:turnos';
     await descargarReporte('turnos'); r.uno = window.__xlsx.w.s.length === 1 && window.__xlsx.w.s[0][0] === 'Resumen de turnos' && /^Resumen_de_turnos_/.test(window.__xlsx.n);
@@ -142,7 +148,17 @@ async function newPage(browser, opts = {}) {
     irTab('rep:asisDetalle'); await new Promise(res => setTimeout(res, 50)); r.asisD = (T.asisDetalle || [[]])[0].includes('Salida a almuerzo') && /Asistencia detallada/.test(document.querySelector('.rep-tit').textContent);
     _rep.desde = '2000-01-01'; _rep.hasta = '2000-01-02'; pintarReportes(); await new Promise(res => setTimeout(res, 120)); r.rango = /Sin datos en estas fechas/.test(document.getElementById('repBox').innerHTML);
     _rep = { id: 'asisGeneral', desde: '', hasta: '' }; setNav('supervisor'); return r; });
-  ok(rp.submenu, 'menú: submenú desplegable «Reportería» con cada reporte');
+  const t7 = await page.evaluate(async () => {
+    const r = {}; setNav('supervisor'); pintarMenu(); const F = [...document.querySelectorAll('#dpwItems .dpw-item')].map(b => b.textContent.trim());
+    r.n = F.length; r.filas = F;
+    irFila('productividad', 'indicadores'); await new Promise(z => setTimeout(z, 80));
+    const cb = document.getElementById('catBar'); r.ind = !cb.classList.contains('hidden') && /Indicadores › Productividad y costos/.test(cb.textContent) && ['Resumen', 'Por tarea', 'Por persona', 'Costos por cliente', 'Histórico de turnos'].every(t => [...cb.querySelectorAll('.cat-tab')].some(b => b.textContent.includes(t)));
+    [...cb.querySelectorAll('.cat-tab')].find(b => /Por persona/.test(b.textContent)).click(); await new Promise(z => setTimeout(z, 80)); r.tab = navKey() === 'ins:prodPersonas' && document.querySelector('#catBar .cat-tab.on').textContent.includes('Por persona');
+    irFila('config', 'catalogos'); await new Promise(z => setTimeout(z, 60)); r.cat = ['Tareas', 'Líneas', 'Clientes', 'Cargos'].every(t => [...document.querySelectorAll('#catBar .cat-tab')].some(b => b.textContent.trim() === t));
+    setNav('supervisor'); r.turnoSinTitulo = document.getElementById('catBar').classList.contains('hidden'); return r; });
+  ok(t7.n <= 16, 'T7 · menú del administrador con 16 filas o menos (' + t7.n + ': ' + t7.filas.join(' · ') + ')');
+  ok(t7.ind && t7.tab && t7.cat && t7.turnoSinTitulo, 'T7 · Indicadores y Catálogos en una fila con pestañas y título «Grupo › Pantalla»; el Turno sin título');
+  ok(rp.submenu, 'menú (T7): «Reportes» en una fila; dentro, el catálogo por bloques con cada reporte y el título «Grupo › Pantalla»');
   ok(rp.pantalla && rp.cambia, 'reportes: cada uno se abre desde el menú y se ve en pantalla (sin tarjetas), con filtro de fechas');
   ok(rp.uno && rp.todos && rp.rango, 'reportes: se descarga solo el que se ve o todos juntos; el rango de fechas filtra');
   ok(rp.asisG && rp.asisD, 'reportes: asistencia general (por persona, con total) y detallada (día por día) por rango de fechas');
@@ -269,7 +285,7 @@ async function newPage(browser, opts = {}) {
   await irA(page, 'Horario y recargos'); await page.evaluate(() => openConfig()); await page.waitForTimeout(200);
   ok(await page.evaluate(() => !document.getElementById('cfgTarOp') && /Ir a Cargos/.test(document.getElementById('modalConfig').innerHTML)), 'configuración: las tarifas se movieron a «Cargos»');
   await page.evaluate(() => hideModal('modalConfig'));
-  await page.evaluate(() => { pintarMenu(); if (![...document.querySelectorAll('#dpwItems .dpw-item')].some(b => /^Cargos/.test(b.textContent.trim()))) throw new Error('Cargos no está en el menú'); irTab('ins:cargos'); }); await page.waitForTimeout(200);
+  await page.evaluate(() => { pintarMenu(); if (![...document.querySelectorAll('#dpwItems .dpw-item')].some(b => /^Catálogos/.test(b.textContent.trim())) || !tabsDe(CATS.find(c => c.id === 'config')).some(x => x[0] === 'ins:cargos' && x[5] === 'catalogos')) throw new Error('Cargos no está en Catálogos'); irTab('ins:cargos'); }); await page.waitForTimeout(200);
   const cg = await page.evaluate(async () => {
     const r = {}, it = id => document.querySelector('.cg-item[data-id="' + id + '"]');
     r.lista = ['operador', 'ag', 'supervisor', 'linea', 'responsable'].every(id => !!it(id)) && !it('operador').querySelector('.btn-red');
@@ -1727,6 +1743,8 @@ async function newPage(browser, opts = {}) {
   await page.fill('#loginUser', 'super'); await page.fill('#loginPass', 'secreto2');
   await page.click('#loginBtn'); await page.waitForTimeout(600);
   ok(await page.evaluate(() => ![...document.querySelectorAll('.dpw-item')].some(b => b.textContent.includes('Insights'))), 'supervisor no ve Insights en el menú');
+  const nSup = await page.evaluate(() => { pintarMenu(); return [...document.querySelectorAll('#dpwItems .dpw-item')].map(b => b.textContent.trim()); });
+  ok(nSup.length <= 8, 'T7 · menú del supervisor con 8 filas o menos (' + nSup.length + ': ' + nSup.join(' · ') + ')');
   ok(await page.evaluate(() => document.getElementById('adminKPI').style.display !== 'flex'), 'supervisor no ve costos');
   const rsup = await page.evaluate(() => {
     const T = tabsDe(CATS.find(c => c.id === 'productividad')).map(x => x[0]), Rp = tabsDe(CATS.find(c => c.id === 'reporteria')).map(x => x[1]);
