@@ -505,6 +505,7 @@ body.con-sel .avisos-app{bottom:90px}
 .rg-cab{display:flex;align-items:center;gap:10px}.rg-cab img{height:40px}.rg-cab .sec-title{color:var(--indigo,#1A1060)}
 [data-theme="dark"] .rg-cab .sec-title{color:var(--t)}
 .rg-big{height:54px;font-size:1.05rem}
+.prod-filtro{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}.prod-filtro .rep-filtros{margin:0}
 .rg-pasos{display:flex;gap:6px}.rg-pasos i{flex:1;height:6px;border-radius:3px;background:var(--b1)}.rg-pasos i.on{background:var(--green)}
 .rg-q{border:1.5px solid var(--b1);border-radius:12px;padding:10px 12px;background:var(--card);display:flex;flex-direction:column;gap:8px}
 .rg-q>b{font-size:.92rem;color:var(--t)}.rg-q .ops{display:flex;gap:8px;flex-wrap:wrap}.rg-q .field{margin:0}
@@ -4841,15 +4842,39 @@ function buildLineasSection(modo){
   return h+`</div></div>`;
 }
 // Turnos de un período (histórico y el de hoy), para productividad y costos
-let _prodRango='mes';
+// T6 · Filtro de fechas único de Productividad y costos (Resumen, Por tarea, Por persona, Costos por cliente, Histórico).
+// Se recuerda en este equipo (localStorage). Si el rango toca meses archivados (E2), los carga y repinta.
+let _prodF=(()=>{ try{ const x=JSON.parse(localStorage.getItem('ch_prod_rango')||'null'); return x&&x.p?x:{p:'mes'}; }catch(e){ return {p:'mes'}; } })(), _prodArch=null;
+const PROD_PRESETS=[['hoy','Hoy'],['7','7 días'],['30','30 días'],['mes','Este mes'],['mesAnt','Mes anterior'],['rango','Rango'],['todo','Todo']];
+function rangoProd(){
+  const hoy=hoyStr(), d=new Date(); let ini, fin=hoy;
+  if(_prodF.p==='hoy') ini=hoy;
+  else if(_prodF.p==='7') ini=fechaMenos(hoy,6);
+  else if(_prodF.p==='30') ini=fechaMenos(hoy,29);
+  else if(_prodF.p==='mesAnt'){ ini=fechaLocal(new Date(d.getFullYear(),d.getMonth()-1,1)); fin=fechaLocal(new Date(d.getFullYear(),d.getMonth(),0)); }
+  else if(_prodF.p==='rango'){ ini=_prodF.desde||fechaMenos(hoy,29); fin=_prodF.hasta||hoy; if(fin<ini){ const x=ini; ini=fin; fin=x; } }
+  else if(_prodF.p==='todo') ini='0000-01-01';
+  else ini=fechaLocal(new Date(d.getFullYear(),d.getMonth(),1));
+  return {ini,fin};
+}
+function ponRangoProd(o){ _prodF={..._prodF,...o}; try{ localStorage.setItem('ch_prod_rango',JSON.stringify(_prodF)); }catch(e){} renderInsights(); }
+const enRangoProd=f=>{ const r=rangoProd(); return !!f&&f>=r.ini&&f<=r.fin; };
+// Turnos cerrados del rango (y el de hoy si cae en el rango, cuando se pide)
+function turnosCerradosRango(){ return (S.turnosHistorial||[]).filter(t=>enRangoProd(t.fecha)); }
 function turnosEnRango(){
-  const hoy=hoyStr(), d=new Date(), ini=_prodRango==='todo'?'0000':_prodRango==='mesAnt'?fechaLocal(new Date(d.getFullYear(),d.getMonth()-1,1)):fechaLocal(new Date(d.getFullYear(),d.getMonth(),1)),
-    fin=_prodRango==='mesAnt'?fechaLocal(new Date(d.getFullYear(),d.getMonth(),0)):hoy;
-  const T=(S.turnosHistorial||[]).filter(t=>t.fecha>=ini&&t.fecha<=fin).map(t=>({t,k:engTurnoCerrado(t),hist:t.historial||[]}));
-  if(S.turno&&S.turno.fecha>=ini&&S.turno.fecha<=fin){ const k=engVivo(); if(k) T.push({t:S.turno,k,hist:S.historial||[]}); }
+  const T=turnosCerradosRango().map(t=>({t,k:engTurnoCerrado(t),hist:t.historial||[]}));
+  if(S.turno&&enRangoProd(S.turno.fecha)){ const k=engVivo(); if(k) T.push({t:S.turno,k,hist:S.historial||[]}); }
   return T;
 }
-function chipsRangoProd(){ return `<div class="chip-wrap" style="margin-bottom:10px">${[['mes','Este mes'],['mesAnt','Mes anterior'],['todo','Todo']].map(([k,n])=>`<div class="chip${_prodRango===k?' selected':''}" onclick="_prodRango='${k}';renderInsights()">${n}</div>`).join('')}</div>`; }
+function chipsRangoProd(){
+  const r=rangoProd(), faltan=typeof archivosFaltan==='function'?archivosFaltan(r.ini==='0000-01-01'?'2000-01-01':r.ini,r.fin):[];
+  if(faltan.length&&!_prodArch) _prodArch=cargarArchivos(faltan).then(()=>{ _prodArch=null; renderInsights(); }).catch(()=>{ _prodArch=null; });
+  const etq=_prodF.p==='todo'?'Todo el histórico':etiquetaDia(r.ini)+(r.fin!==r.ini?' a '+etiquetaDia(r.fin).toLowerCase():'');
+  return `<div class="prod-filtro"><div class="chip-wrap">${PROD_PRESETS.map(([k,n])=>`<div class="chip${_prodF.p===k?' selected':''}" onclick="ponRangoProd({p:'${k}'})">${n}</div>`).join('')}</div>
+    ${_prodF.p==='rango'?`<div class="rep-filtros"><div class="field"><label>Desde</label><input type="date" value="${r.ini}" onchange="ponRangoProd({desde:this.value})"></div>
+      <div class="field"><label>Hasta</label><input type="date" value="${r.fin}" onchange="ponRangoProd({hasta:this.value})"></div></div>`:''}
+    <div class="li-sub">${esc(etq)} · ${turnosCerradosRango().length} turno(s) cerrado(s)${faltan.length?' · cargando meses archivados ('+faltan.join(', ')+')…':''}</div></div>`;
+}
 function buildProdTareasSection(){
   const G={};
   turnosEnRango().forEach(({k,hist})=>hist.forEach(ta=>{ if(esAlmuerzo(ta)||ta.isEspecial) return; const g=G[ta.tarea]||(G[ta.tarea]={n:0,hp:0,cant:0,unidad:ta.unidad||'',prod:ta.prod||0,eS:0,eN:0,costo:0,cli:new Set()});
@@ -7449,19 +7474,6 @@ async function eliminarTurno(id){
   renderInsights();
 }
 
-// ═══ FILTROS HISTORIAL ═══
-function filtrarHist(mes, desde, hasta){
-  window._histFiltroMes = mes;
-  window._histFiltroDesde = desde;
-  window._histFiltroHasta = hasta;
-  renderInsights();
-}
-function filtrarHistRango(){
-  window._histFiltroMes = '';
-  window._histFiltroDesde = document.getElementById('filtroDesde')?.value||'';
-  window._histFiltroHasta = document.getElementById('filtroHasta')?.value||'';
-  renderInsights();
-}
 
 // ═══ INSIGHTS RENDER ═══
 // Helper: prod real por tarea del catálogo
@@ -7505,14 +7517,14 @@ function renderInsights(){
   const corte=nk=>{ PZ[_k]=(PZ[_k]||'')+h.slice(_ini); _k=nk; _ini=h.length; };
 
   // Stats
-  h+='<div class="ins-kpis">';
-  const allT=S.turnosHistorial.flatMap(t=>t.historial||[]);
-  const _tot=totalesTurnos(S.turnosHistorial);
+  h+=chipsRangoProd()+'<div class="ins-kpis">';
+  const _TR=turnosCerradosRango(), allT=_TR.flatMap(t=>t.historial||[]);
+  const _tot=totalesTurnos(_TR);
   const totPagado=_tot.pagado, totProductivo=_tot.productivo, totPerdido=_tot.perdido;
   const eficGlobal=totPagado>0?Math.round((totProductivo/totPagado)*100):0;
   h+=`<div class="stat-row">
-    <div class="stat-card"><div class="stat-label">Turnos</div><div class="stat-val">${S.turnosHistorial.length}</div><div class="stat-sub">histórico</div></div>
-    <div class="stat-card"><div class="stat-label">Tareas</div><div class="stat-val">${allT.length+(S.historial||[]).length}</div><div class="stat-sub">completadas</div></div>
+    <div class="stat-card"><div class="stat-label">Turnos</div><div class="stat-val">${_TR.length}</div><div class="stat-sub">cerrados en el período</div></div>
+    <div class="stat-card"><div class="stat-label">Tareas</div><div class="stat-val">${allT.length+(S.turno&&enRangoProd(S.turno.fecha)?(S.historial||[]).length:0)}</div><div class="stat-sub">completadas</div></div>
     <div class="stat-card"><div class="stat-label">Costo Pagado</div><div class="stat-val" style="font-size:.85rem;color:var(--accent)">$${totPagado.toFixed(0)}</div><div class="stat-sub">total turnos</div></div>
   </div>
   <div class="stat-row" style="margin-top:-4px">
@@ -7605,8 +7617,9 @@ function renderInsights(){
   corte('costosCli');
   // Costos por cliente
   const cliMap={};const _addCli=(t,k)=>{if(esAlmuerzo(t))return;const cli=t.cliente||'N/A';if(!cliMap[cli])cliMap[cli]={tareas:0,horas:0,costo:0};cliMap[cli].tareas++;cliMap[cli].horas+=k.horasPersonaTarea(t);cliMap[cli].costo+=k.costoTarea(t);};
-  S.turnosHistorial.forEach(tu=>{const k=engTurnoCerrado(tu);(tu.historial||[]).forEach(t=>_addCli(t,k));});
-  if(S.turno){const k=engVivo();S.historial.forEach(t=>_addCli(t,k));}
+  turnosEnRango().forEach(({k,hist})=>hist.forEach(t=>_addCli(t,k)));
+  h+=chipsRangoProd();
+  if(!Object.keys(cliMap).length) h+='<div class="empty"><div class="empty-text">Sin tareas en el período.</div></div>';
   if(Object.keys(cliMap).length){
     h+=`<div class="sec"><div class="sec-hdr" onclick="toggleSec('sCli','cCli')"><div class="sec-hdr-left"><div class="sec-accent"></div><span class="sec-title">Costo por Cliente</span></div><span class="chevron open" id="cCli">▼</span></div><div class="sec-body" id="sCli">`;
     Object.entries(cliMap).forEach(([cli,d])=>{h+=`<div class="list-item" style="flex-direction:column;align-items:flex-start;gap:5px"><div style="display:flex;justify-content:space-between;width:100%"><span class="li-name">${cli}</span><span class="badge bi">$${d.costo.toFixed(2)}</span></div><div style="display:flex;gap:5px"><span class="badge bgy">${d.tareas} tareas</span><span class="badge bgy">${d.horas.toFixed(1)}h</span></div></div>`;});
@@ -7620,40 +7633,10 @@ function renderInsights(){
   corte('historico');
   // Histórico turnos
   if(S.turnosHistorial.length){
-    // Get unique months for filter
-    const meses=[...new Set(S.turnosHistorial.map(t=>t.fecha?t.fecha.slice(0,7):''))].filter(Boolean).sort().reverse();
-    const mesActivo=window._histFiltroMes!==undefined?window._histFiltroMes:'';
-    const fechaDesde=window._histFiltroDesde||'';
-    const fechaHasta=window._histFiltroHasta||'';
-
     h+=`<div class="sec"><div class="sec-hdr" onclick="toggleSec('sHist','cHist')">
       <div class="sec-hdr-left"><div class="sec-accent"></div><span class="sec-title">Histórico de Turnos</span></div>
-      <span class="chevron open" id="cHist">▼</span></div><div class="sec-body" id="sHist">`;
-
-    // Filter controls
-    h+=`<div style="display:flex;flex-direction:column;gap:8px;background:var(--bg);border-radius:8px;padding:10px">
-      <div style="font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:.68rem;text-transform:uppercase;color:var(--mid)">Filtrar por período</div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap">
-        <button class="btn btn-sm ${!mesActivo&&!fechaDesde&&!fechaHasta?'btn-indigo':'btn-ghost'}" onclick="filtrarHist('','','')">Todos</button>
-        ${meses.map(m=>`<button class="btn btn-sm ${mesActivo===m&&!fechaDesde?'btn-indigo':'btn-ghost'}" onclick="filtrarHist('${m}','','')">${m}</button>`).join('')}
-      </div>
-      <div style="display:flex;gap:6px;align-items:center">
-        <div class="field" style="flex:1;margin:0"><label>Desde</label><input type="date" id="filtroDesde" value="${fechaDesde}" onchange="filtrarHistRango()"></div>
-        <div class="field" style="flex:1;margin:0"><label>Hasta</label><input type="date" id="filtroHasta" value="${fechaHasta}" onchange="filtrarHistRango()"></div>
-      </div>
-    </div>`;
-
-    // Apply filter
-    let turnosFilt=[...S.turnosHistorial].reverse();
-    if(fechaDesde||fechaHasta){
-      turnosFilt=turnosFilt.filter(t=>{
-        if(fechaDesde&&t.fecha<fechaDesde) return false;
-        if(fechaHasta&&t.fecha>fechaHasta) return false;
-        return true;
-      });
-    } else if(mesActivo){
-      turnosFilt=turnosFilt.filter(t=>t.fecha&&t.fecha.startsWith(mesActivo));
-    }
+      <span class="chevron open" id="cHist">▼</span></div><div class="sec-body" id="sHist">`+chipsRangoProd();
+    const turnosFilt=turnosCerradosRango().slice().reverse();   // T6: el mismo filtro de fechas de Productividad y costos
 
     // Summary for filtered period
     const totTareas=turnosFilt.reduce((s,t)=>s+(t.historial||[]).length,0);
@@ -7668,11 +7651,7 @@ function renderInsights(){
       </div>`;
     }
 
-    const filtroActivo = fechaDesde || fechaHasta || (mesActivo && mesActivo !== '');
-
-    if(!filtroActivo){
-      h+=`<div class="empty"><div class="empty-text">Selecciona un período o rango de fechas para ver los turnos</div></div>`;
-    } else if(!turnosFilt.length){
+    if(!turnosFilt.length){
       h+=`<div class="empty"><div class="empty-text">Sin turnos en este período</div></div>`;
     } else {
       turnosFilt.forEach(t=>{
@@ -7816,7 +7795,7 @@ function renderInsights(){
 
 // ═══ DISTRIBUCIÓN DEL TIEMPO ═══
 function buildTiempoSection(){
-  const turnos=[...S.turnosHistorial.map(t=>[t,engTurnoCerrado(t)]),...(S.turno?[[S.turno,engVivo()]]:[])];
+  const turnos=turnosEnRango().map(x=>[x.t,x.k]);
   if(!turnos.length) return '';
   const tot={prod:0,apoyo:0,noprod:0,sin:0}, causas={}, col={};
   turnos.forEach(([t,k])=>{

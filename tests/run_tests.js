@@ -206,6 +206,28 @@ async function newPage(browser, opts = {}) {
   console.log('   T3 · turnos de prueba compactados:', t3.bytes, 'bytes');
   ok(t3.hay > 0 && t3.respaldo && t3.compacto && t3.menos && t3.ya, 'T3 · compactar lo existente: respaldo en el servidor y turnos viejos al formato liviano');
   ok(t3.iguales && t3.reportes, 'T3 · compactar lo existente: cada turno da las mismas horas y montos, y los reportes no cambian');
+  // T6 · Filtro de fechas único en Productividad y costos
+  const t6 = await page.evaluate(async () => {
+    const r = {}, hoy = hoyStr(), gt = S.turnosHistorial, base = gt[0];
+    const mk = (id, f) => ({ ...JSON.parse(JSON.stringify(base)), id, fecha: f, inicio: Date.parse(f + 'T08:00:00'), fin: Date.parse(f + 'T17:00:00') });
+    S.turnosHistorial = [...gt, mk('t6a', fechaMenos(hoy, 3)), mk('t6b', fechaMenos(hoy, 20)), mk('t6c', '2025-01-15')];
+    const ids = () => turnosCerradosRango().map(t => t.id);
+    ponRangoProd({ p: '7' }); r.siete = ids().includes('t6a') && !ids().includes('t6b') && !ids().includes('t6c');
+    ponRangoProd({ p: '30' }); r.treinta = ids().includes('t6a') && ids().includes('t6b') && !ids().includes('t6c');
+    ponRangoProd({ p: 'rango', desde: '2025-01-01', hasta: '2025-01-31' }); r.rango = ids().join() === 't6c';
+    ponRangoProd({ p: 'todo' }); r.todo = ['t6a', 't6b', 't6c'].every(x => ids().includes(x));
+    r.guarda = JSON.parse(localStorage.getItem('ch_prod_rango')).p === 'todo';
+    ponRangoProd({ p: '7' });
+    const sec = async k => { abrirSeccion(k); await new Promise(z => setTimeout(z, 80)); return document.getElementById('insightsContent'); };
+    let el = await sec('resumen'); const nT = turnosCerradosRango().length;
+    r.resumen = !!el.querySelector('.prod-filtro') && [...el.querySelectorAll('.stat-card')].some(c => /Turnos/.test(c.textContent) && c.querySelector('.stat-val').textContent.trim() === String(nT));
+    r.secciones = true; for (const k of ['prodTareas', 'prodPersonas', 'costosCli', 'historico']) { el = await sec(k); if (!el.querySelector('.prod-filtro .chip.selected') || !/7 días/.test(el.querySelector('.prod-filtro .chip.selected').textContent)) r.secciones = false; }
+    el = await sec('historico'); r.historico = /Sin turnos en este período|list-item/.test(el.innerHTML) && !el.innerHTML.includes(base.fecha + ' — ') === !enRangoProd(base.fecha);
+    ponRangoProd({ p: 'rango', desde: '2025-01-01', hasta: '2025-01-31' }); el = await sec('historico'); r.histRango = el.innerHTML.includes('2025-01-15 — ');
+    S.turnosHistorial = gt; ponRangoProd({ p: 'mes' }); setNav('supervisor'); return r; });
+  ok(t6.siete && t6.treinta && t6.rango && t6.todo && t6.guarda, 'T6 · filtro de fechas: Hoy / 7 / 30 días / mes / rango / todo filtran los turnos y se recuerda en el equipo');
+  ok(t6.resumen && t6.secciones, 'T6 · filtro de fechas: el mismo filtro en Resumen, Por tarea, Por persona, Costos por cliente e Histórico; el Resumen cuenta solo el período');
+  ok(t6.histRango, 'T6 · filtro de fechas: el Histórico muestra los turnos del rango elegido');
 
   // E2 · Archivo mensual
   const e2 = await page.evaluate(async () => {
