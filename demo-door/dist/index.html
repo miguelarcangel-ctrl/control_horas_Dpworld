@@ -506,6 +506,7 @@ body.con-sel .avisos-app{bottom:90px}
 .rg-cab{display:flex;align-items:center;gap:10px}.rg-cab img{height:40px}.rg-cab .sec-title{color:var(--indigo,#1B3F95)}
 [data-theme="dark"] .rg-cab .sec-title{color:var(--t)}
 .rg-big{height:54px;font-size:1.05rem}
+.rep-cat{display:flex;flex-direction:column;gap:8px;margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--b1)}.rep-cat>summary{cursor:pointer;font:800 13px 'Barlow Condensed',sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);margin-bottom:4px}.rep-cat[open]>summary{margin-bottom:8px}.rep-blq .chip-wrap{gap:5px}
 .prod-filtro{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}.prod-filtro .rep-filtros{margin:0}
 .rg-pasos{display:flex;gap:6px}.rg-pasos i{flex:1;height:6px;border-radius:3px;background:var(--b1)}.rg-pasos i.on{background:var(--green)}
 .rg-q{border:1.5px solid var(--b1);border-radius:12px;padding:10px 12px;background:var(--card);display:flex;flex-direction:column;gap:8px}
@@ -3616,40 +3617,47 @@ var CATS=[
   {id:'personal',t:'Personal',tabs:()=>[
     ['ins:personal','Personal',()=>currentUser.rol==='admin'],
     ['ins:asistencia','Asistencia y horas',()=>currentUser.rol==='admin'],
-    ['ins:candidatos','Candidatos',()=>['admin','supervisor'].includes(currentUser.rol),()=>candidatosPorRevisar()],
-    ['ins:disponibilidad','Disponibilidad y convocatoria',()=>['admin','supervisor','responsable'].includes(currentUser.rol),()=>convPendientesAviso()],
+    ['ins:disponibilidad','Disponibilidad y convocatoria',()=>['admin','supervisor','responsable'].includes(currentUser.rol),()=>convPendientesAviso(),null,'convocatoria'],
+    ['ins:candidatos','Candidatos',()=>['admin','supervisor'].includes(currentUser.rol),()=>candidatosPorRevisar(),null,'convocatoria'],
     ['planilla','Planilla',()=>facturacionOn()&&['admin','supervisor'].includes(currentUser.rol)],
     ['contingente','Dar de alta personal →',()=>currentUser.rol==='supervisor',null,()=>altaContingente()],
     ['marcaje','Marcaje en esta tablet →',()=>['admin','supervisor'].includes(currentUser.rol),null,()=>activarKiosco()]]},
-  {id:'productividad',t:'Productividad y costos',tabs:()=>[
-    ['ins:resumen','Resumen',()=>currentUser.rol==='admin'],
-    ['ins:prodTareas','Por tarea',()=>currentUser.rol==='admin'],
-    ['ins:prodPersonas','Por persona',()=>currentUser.rol==='admin'],
-    ['ins:lineasRes','Líneas',()=>currentUser.rol==='admin'&&(S.lineasTipo||[]).length],
-    ['ins:costosCli','Costos por cliente',()=>currentUser.rol==='admin'],
-    ['ins:historico','Histórico de turnos',()=>currentUser.rol==='admin',()=>(S.solicitudes||[]).filter(x=>x.estado==='pendiente').length]]},
-  {id:'reporteria',t:'Reportería',tabs:()=>REPORTES.map(r=>['rep:'+r.id,nombreReporte(r),()=>r.soloAdmin?currentUser.rol==='admin':['admin','supervisor'].includes(currentUser.rol)])},
+  {id:'productividad',t:'Indicadores',tabs:()=>[
+    ['ins:resumen','Resumen',()=>currentUser.rol==='admin',null,null,'indicadores'],
+    ['ins:prodTareas','Por tarea',()=>currentUser.rol==='admin',null,null,'indicadores'],
+    ['ins:prodPersonas','Por persona',()=>currentUser.rol==='admin',null,null,'indicadores'],
+    ['ins:lineasRes','Líneas',()=>currentUser.rol==='admin'&&(S.lineasTipo||[]).length,null,null,'indicadores'],
+    ['ins:costosCli','Costos por cliente',()=>currentUser.rol==='admin',null,null,'indicadores'],
+    ['ins:historico','Histórico de turnos',()=>currentUser.rol==='admin',()=>(S.solicitudes||[]).filter(x=>x.estado==='pendiente').length,null,'indicadores']]},
+  {id:'reporteria',t:'Reportes',tabs:()=>REPORTES.map(r=>['rep:'+r.id,nombreReporte(r),()=>r.soloAdmin?currentUser.rol==='admin':['admin','supervisor'].includes(currentUser.rol),null,null,'reportes'])},
   {id:'clientes',t:'Clientes y cobros',tabs:()=>[
-    ['ins:clientes','Clientes',()=>currentUser.rol==='admin',()=>Object.keys(S.solicitudesAvanzado||{}).filter(k=>!avanzadoDe(k)).length],
+    ['ins:clientes','Clientes',()=>currentUser.rol==='admin'&&facturacionOn(),()=>Object.keys(S.solicitudesAvanzado||{}).filter(k=>!avanzadoDe(k)).length],
     ['tarifario','Tarifarios',()=>currentUser.rol==='admin'&&facturacionOn()],
     ['cobros','Cobros y proformas',()=>currentUser.rol==='admin'&&facturacionOn(),()=>(S.proformas||[]).filter(p=>p.estado==='aprobada'||(p.estado==='devuelta'&&!p.vistaAdmin)).length],
     ['cotizaciones','Cotizaciones',()=>currentUser.rol==='admin'&&facturacionOn(),()=>(S.solicitudesCot||[]).filter(x=>x.estado==='pendiente').length],
     ['estado','Estado de cuenta',()=>currentUser.rol==='admin'&&facturacionOn(),()=>(S.proformas||[]).filter(pfVencida).length],
     ['tarifas','Servicios y tarifas',()=>currentUser.rol==='admin'&&facturacionOn()]]},
   {id:'config',t:'Configuración',tabs:()=>[
-    ['ins:tareas','Catálogo de tareas',()=>currentUser.rol==='admin'],
-    ['ins:lineasCfg','Catálogo de líneas',()=>currentUser.rol==='admin'],
+    ['ins:tareas','Tareas',()=>currentUser.rol==='admin',null,null,'catalogos'],
+    ['ins:lineasCfg','Líneas',()=>currentUser.rol==='admin',null,null,'catalogos'],
+    ['ins:clientes','Clientes',()=>currentUser.rol==='admin'&&!facturacionOn(),()=>Object.keys(S.solicitudesAvanzado||{}).filter(k=>!avanzadoDe(k)).length,null,'catalogos'],
     ['ins:plantillas','Plantillas y planes',()=>currentUser.rol==='admin'],
     ['ins:config','Horario y recargos',()=>currentUser.rol==='admin'],
-    ['ins:cargos','Cargos',()=>currentUser.rol==='admin'&&!facturacionOn()],
+    ['ins:cargos','Cargos',()=>currentUser.rol==='admin'&&!facturacionOn(),null,null,'catalogos'],
     ['ins:usuarios','Usuarios y accesos',()=>currentUser.rol==='admin'],
     ['ins:uso','Uso de la app',()=>currentUser.rol==='admin']]},
 ];
 function tabsDe(c){ if(!currentUser||esCliente()||IS_TV) return []; return c.tabs().filter(x=>{ try{ return !!x[2](); }catch(e){ return false; } }); }
 const navKey=()=>_nav==='insights'?(_insSec==='exportar'?'rep:'+_rep.id:'ins:'+_insSec):_nav;
-function catDe(key){ return CATS.find(c=>c.tabs().some(x=>x[0]===key)); }
-function irTab(key){ const c=catDe(key), x=c&&c.tabs().find(t=>t[0]===key); if(x&&x[4]){ x[4](); return; }
-  try{ if(c) localStorage.setItem('ch_cat_'+c.id,key); }catch(e){}
+// T7 · Menú compacto: varias pantallas comparten una fila del menú (6.º elemento de la pestaña); dentro, pestañas
+const FILAS={convocatoria:'Convocatoria y candidatos',indicadores:'Productividad y costos',reportes:'Reportes',catalogos:'Catálogos'};
+function catDe(key){ return (currentUser&&CATS.find(c=>tabsDe(c).some(x=>x[0]===key)))||CATS.find(c=>c.tabs().some(x=>x[0]===key)); }
+function tabDe(key){ const c=catDe(key); return c&&(tabsDe(c).find(x=>x[0]===key)||c.tabs().find(x=>x[0]===key)); }
+const filaDe=key=>{ const x=tabDe(key); return (x&&x[5])||''; };
+function irFila(catId, fila){ const c=CATS.find(x=>x.id===catId), T=tabsDe(c).filter(x=>x[5]===fila&&!x[4]); if(!T.length) return;
+  let k=''; try{ k=localStorage.getItem('ch_fila_'+fila)||''; }catch(e){} irTab(T.some(x=>x[0]===k)?k:T[0][0]); }
+function irTab(key){ const c=catDe(key), x=tabDe(key); if(x&&x[4]){ x[4](); return; }
+  try{ if(c) localStorage.setItem('ch_cat_'+c.id,key); if(x&&x[5]) localStorage.setItem('ch_fila_'+x[5],key); }catch(e){}
   if(key.startsWith('rep:')){ _rep.id=key.slice(4); abrirSeccion('exportar'); pintarMenu(); return; }
   if(key.startsWith('ins:')) abrirSeccion(key.slice(4)); else setNav(key); }
 function irCategoria(id){ const c=CATS.find(x=>x.id===id), A=tabsDe(c), T=A.filter(x=>!x[4]);
@@ -3657,11 +3665,13 @@ function irCategoria(id){ const c=CATS.find(x=>x.id===id), A=tabsDe(c), T=A.filt
   let k=''; try{ k=localStorage.getItem('ch_cat_'+id)||''; }catch(e){} irTab(T.some(x=>x[0]===k)?k:T[0][0]); }
 function pintarCatBar(){
   const el=document.getElementById('catBar'); if(!el) return;
-  const key=navKey(), c=!esCliente()&&catDe(key), T=c?tabsDe(c):[];
-  if(true||!c||T.length<2||enKiosco()){ el.classList.add('hidden'); el.innerHTML=''; return; }   // los submenús del menú reemplazan a las pestañas
+  const key=navKey(), c=currentUser&&!esCliente()&&!IS_TV&&catDe(key), x=c&&tabDe(key), fila=x&&x[5];
+  if(!c||!x||enKiosco()||key==='supervisor'){ el.classList.add('hidden'); el.innerHTML=''; return; }   // el Turno no lleva título: es la pantalla de inicio
+  // Título «Grupo › Pantalla»; si la fila junta varias pantallas, sus pestañas (Reportes trae su propio catálogo)
+  const T=fila&&fila!=='reportes'?tabsDe(c).filter(t=>t[5]===fila):[];
   el.classList.remove('hidden');
-  el.innerHTML=`<div class="cat-t">${esc(c.t)}</div><div class="cat-tabs" role="tablist">${T.map(x=>{ const n=x[3]?+x[3]()||0:0;
-    return `<button type="button" role="tab" class="cat-tab${x[0]===key?' on':''}${x[4]?' acc':''}" aria-selected="${x[0]===key}" onclick="irTab('${x[0]}')">${esc(x[1])}${n?`<span class="n">${n>99?'99+':n}</span>`:''}</button>`; }).join('')}</div>`;
+  el.innerHTML=`<div class="cat-t">${esc(c.t)} › ${esc(fila&&fila!=='reportes'?FILAS[fila]:x[1].replace(' →',''))}</div>`+(T.length<2?'':`<div class="cat-tabs" role="tablist">${T.map(x=>{ const n=x[3]?+x[3]()||0:0;
+    return `<button type="button" role="tab" class="cat-tab${x[0]===key?' on':''}${x[4]?' acc':''}" aria-selected="${x[0]===key}" onclick="irTab('${x[0]}')">${esc(x[1])}${n?`<span class="n">${n>99?'99+':n}</span>`:''}</button>`; }).join('')}</div>`);
   const on=el.querySelector('.cat-tab.on'); if(on&&on.scrollIntoView) try{ on.scrollIntoView({block:'nearest',inline:'nearest'}); }catch(e){}
 }
 var _insSec='resumen';
@@ -3681,12 +3691,15 @@ function pintarMenu(){
     {id:'proformas',label:'Mis proformas',badge:esCliente()&&facturacionOn()?(S.proformas||[]).filter(p=>p.clienteId===miCliente()&&p.estado==='revision').length:0,hidden:!esCliente()||!facturacionOn(),on:()=>setNav('proformas')},
   ];
   // Equipo de la empresa: cada categoría es un submenú desplegable con sus secciones
-  CATS.forEach(c=>{ (interno?tabsDe(c):[]).forEach(x=>items.push({id:x[0],label:x[1].replace(' →',''),hint:x[4]?'se abre aparte':'',group:c.t,
-    badge:x[3]?+x[3]()||0:0,on:()=>{ DPW.cerrarMenu&&DPW.cerrarMenu(); irTab(x[0]); }})); });
+  CATS.forEach(c=>{ const vistas={}; (interno?tabsDe(c):[]).forEach(x=>{ const n=x[3]?+x[3]()||0:0;
+    if(x[5]){ if(vistas[x[5]]){ vistas[x[5]].badge+=n; return; }
+      const it={id:'fila:'+x[5],label:FILAS[x[5]],hint:'',group:c.t,badge:n,on:()=>{ DPW.cerrarMenu&&DPW.cerrarMenu(); irFila(c.id,x[5]); }}; vistas[x[5]]=it; items.push(it); return; }
+    items.push({id:x[0],label:x[1].replace(' →',''),hint:x[4]?'se abre aparte':'',group:c.t,badge:n,on:()=>{ DPW.cerrarMenu&&DPW.cerrarMenu(); irTab(x[0]); }}); }); });
   items.push(
     {id:'avisos',label:'Avisos',group:'Ayuda',hint:st==='denied'?'Bloqueados en este equipo':st==='granted'?'Elegir qué avisa':'Activar y elegir',hidden:IS_TV||!interno,on:()=>abrirAvisos()},
     {id:'tutorial',label:'Ver tutorial',group:'Ayuda',hint:'qué es cada cosa',hidden:IS_TV||!currentUser,on:()=>{ DPW.cerrarMenu&&DPW.cerrarMenu(); iniciarTutorial(); }});
-  DPW.menu(items,key||_nav,{plegable:true});
+  const fAct=key&&filaDe(key);
+  DPW.menu(items,fAct?'fila:'+fAct:(key||_nav),{plegable:true});
   pintarCatBar();
 }
 function esResponsable(){ return !!currentUser&&currentUser.rol==='responsable'; }
@@ -6296,6 +6309,12 @@ var REPORTES=[
 var REP_LINEA=['produccion','prodLinea','resLinea','cuadLinea','lineas','cuadrilla','paros','insumos'];
 function nombreReporte(r){ return (currentUser&&currentUser.rol!=='admin'&&r.ts)||r.t; }
 function esAsis(id){ return ['asisGeneral','asisDetalle','marcajes'].includes(id); }
+const REP_BLOQUES=[['Asistencia',['asisGeneral','asisDetalle','marcajes']],['Tareas y turnos',['tareas','turnos','eficiencia']],['Costos y horas',['clientes','colaboradores']],
+  ['Producción',['produccion','cuadLinea','resLinea','prodLinea']],['Líneas',['lineas','cuadrilla','paros','insumos']],['Personal',['pago']]];
+function htmlCatalogoRep(actual){ const V=reportesVisibles(), en=new Set(REP_BLOQUES.flatMap(b=>b[1])), extra=V.filter(r=>!en.has(r.id)).map(r=>r.id);
+  // En celular el catálogo sale plegado para que el reporte se vea sin desplazar; en PC, abierto
+  return `<details class="rep-cat"${window.matchMedia('(max-width:700px)').matches?'':' open'}><summary>Catálogo de reportes</summary>${[...REP_BLOQUES,...(extra.length?[['Otros',extra]]:[])].map(([t,ids])=>{ const R=ids.map(id=>V.find(r=>r.id===id)).filter(Boolean); if(!R.length) return '';
+    return `<div class="rep-blq"><div class="asig-ttl">${esc(t)}</div><div class="chip-wrap">${R.map(r=>`<button type="button" class="chip${r.id===actual?' selected':''}" onclick="irTab('rep:${r.id}')">${esc(nombreReporte(r))}</button>`).join('')}</div></div>`; }).join('')}</details>`; }
 const reportesVisibles=()=>REPORTES.filter(r=>!r.soloAdmin||(currentUser&&currentUser.rol==='admin'));
 // Datos de pago (solo administrador, con la cuenta completa): del registro del personal; quien está activo y no lo ha
 // llenado aparece como «Sin datos» para pedírselos
@@ -6327,11 +6346,11 @@ function htmlReportes(){
   if(!faltan.length&&!listo&&!_repCarga) _repCarga=cargarAsistenciaRep();
   const T=listo?tablasReporte():{}, tab=T[def.id]||[[]], cab=tab[0]||[], filas=tab.slice(1), MAX=300;
   const celda=v=>typeof v==='number'?`<td class="num">${fmtN(v)}</td>`:`<td>${esc(v==null?'':String(v))}</td>`;
-  return `<div class="rep-cab"><div class="rep-tit">${esc(nombreReporte(def))}</div>${def.d?`<div class="li-sub">${esc(def.d)}</div>`:''}</div>
+  return htmlCatalogoRep(def.id)+`<div class="rep-cab"><div class="rep-tit">${esc(nombreReporte(def))}</div>${def.d?`<div class="li-sub">${esc(def.d)}</div>`:''}</div>
     <div class="rep-filtros"><div class="field"><label>Desde</label><input type="date" value="${_rep.desde}" onchange="_rep.desde=this.value;pintarReportes()"></div>
       <div class="field"><label>Hasta</label><input type="date" value="${_rep.hasta}" onchange="_rep.hasta=this.value;pintarReportes()"></div>
       ${REP_LINEA.includes(def.id)&&(S.lineasTipo||[]).length?`<div class="field"><label>Tipo de línea</label><select id="repTipo" onchange="_rep.tipo=this.value;pintarReportes()"><option value="">Todas las líneas</option>${(S.lineasTipo||[]).map(t=>`<option value="${t.id}"${_rep.tipo===t.id?' selected':''}>${esc(t.nombre)}</option>`).join('')}</select></div>`:''}
-      <div class="field"><label>Reporte</label><select onchange="irTab('rep:'+this.value)">${V.map(r=>`<option value="${r.id}"${r.id===def.id?' selected':''}>${esc(nombreReporte(r))}</option>`).join('')}</select></div>
+
       <div class="chip-wrap" style="align-self:flex-end">${[['Hoy',0],['7 días',6],['15 días',14],['30 días',29]].map(([t,d])=>`<div class="chip${_rep.desde===fechaMenos(hoyStr(),d)&&_rep.hasta===hoyStr()?' selected':''}" onclick="_rep.desde=fechaMenos(hoyStr(),${d});_rep.hasta=hoyStr();pintarReportes()">${t}</div>`).join('')}</div></div>
     ${!listo?`<div class="empty-text">${def.id==='pago'?'Cargando los datos del personal…':faltan.length?'Cargando meses archivados ('+faltan.join(', ')+')…':'Cargando los marcajes del período…'}</div>`:`<div class="rep-acc"><span>${filas.length} fila${filas.length===1?'':'s'}${def.id==='pago'?' · '+filas.filter(f=>f[7]).length+' con cuenta, '+filas.filter(f=>!f[7]).length+' sin cuenta':' · '+etiquetaDia(_rep.desde)+' a '+etiquetaDia(_rep.hasta).toLowerCase()}${REP_LINEA.includes(def.id)&&_rep.tipo&&tipoLinea(_rep.tipo)?' · '+esc(tipoLinea(_rep.tipo).nombre):''}</span>
       <span class="btn-row"><button class="btn btn-green btn-sm" onclick="descargarReporte('${def.id}')">Descargar este reporte</button><button class="btn btn-ghost btn-sm" onclick="descargarReporte('')">Descargar todos</button></span></div>
