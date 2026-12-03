@@ -3601,7 +3601,7 @@ var CATS=[
     ['ins:lineasRes','Líneas',()=>currentUser.rol==='admin'&&(S.lineasTipo||[]).length],
     ['ins:costosCli','Costos por cliente',()=>currentUser.rol==='admin'],
     ['ins:historico','Histórico de turnos',()=>currentUser.rol==='admin',()=>(S.solicitudes||[]).filter(x=>x.estado==='pendiente').length]]},
-  {id:'reporteria',t:'Reportería',tabs:()=>REPORTES.map(r=>['rep:'+r.id,nombreReporte(r),()=>['admin','supervisor'].includes(currentUser.rol)])},
+  {id:'reporteria',t:'Reportería',tabs:()=>REPORTES.map(r=>['rep:'+r.id,nombreReporte(r),()=>r.soloAdmin?currentUser.rol==='admin':['admin','supervisor'].includes(currentUser.rol)])},
   {id:'clientes',t:'Clientes y cobros',tabs:()=>[
     ['ins:clientes','Clientes',()=>currentUser.rol==='admin',()=>Object.keys(S.solicitudesAvanzado||{}).filter(k=>!avanzadoDe(k)).length],
     ['tarifario','Tarifarios',()=>currentUser.rol==='admin'&&facturacionOn()],
@@ -6239,25 +6239,40 @@ var REPORTES=[
   {id:'tareas',t:'Detalle de tareas'},{id:'turnos',t:'Resumen de turnos'},
   {id:'clientes',t:'Costos por cliente',ts:'Horas por cliente'},{id:'colaboradores',t:'Costos por colaborador',ts:'Horas por colaborador'},
   {id:'eficiencia',t:'Eficiencia por tarea'},{id:'produccion',t:'Producción diaria',d:'Lo realizado en el día y la meta: todas las líneas o solo el tipo que elijas'},{id:'cuadLinea',t:'Producción por línea y cuadrilla',d:'Cada línea (A, B, C…) con el total de pallets del rango y debajo las personas que estuvieron en ella'},{id:'resLinea',t:'Resumen de producción por línea',d:'Total de cada línea en el rango de fechas: lo realizado y la meta'},{id:'prodLinea',t:'Producción diaria por línea',d:'Cada línea de cada día: lo realizado y la meta, con el total del día y del período'},{id:'lineas',t:'Líneas de producción'},{id:'cuadrilla',t:'Cuadrilla de línea'},
-  {id:'paros',t:'Paros de línea'},{id:'insumos',t:'Insumos de línea'}];
+  {id:'paros',t:'Paros de línea'},{id:'insumos',t:'Insumos de línea'},
+  {id:'pago',t:'Datos de pago del personal',d:'Celular, banco, tipo y número de cuenta de cada persona (para planilla). No depende de las fechas.',soloAdmin:true}];
 // Reportes de líneas: llevan el filtro «Tipo de línea»
 var REP_LINEA=['produccion','prodLinea','resLinea','cuadLinea','lineas','cuadrilla','paros','insumos'];
 function nombreReporte(r){ return (currentUser&&currentUser.rol!=='admin'&&r.ts)||r.t; }
 function esAsis(id){ return ['asisGeneral','asisDetalle','marcajes'].includes(id); }
+const reportesVisibles=()=>REPORTES.filter(r=>!r.soloAdmin||(currentUser&&currentUser.rol==='admin'));
+// Datos de pago (solo administrador, con la cuenta completa): del registro del personal; quien está activo y no lo ha
+// llenado aparece como «Sin datos» para pedírselos
+function filasPago(){
+  const L=_cand.L||[], est={nuevo:'Por revisar',espera:'En espera',aprobado:'Aprobado',descartado:'Descartado'}, porP={};
+  L.forEach(r=>{ if(r.persona_id&&!porP[r.persona_id]) porP[r.persona_id]=r; });
+  const F=L.filter(r=>r.estado!=='descartado').map(r=>[r.nombre,r.cedula_fin?'…'+r.cedula_fin:'',r.telefono||'',r.en_personal?'En el personal':est[r.estado]||r.estado,
+      (r.posiciones||[]).map(nombrePos).join(', '),r.banco||'',r.tipo_cuenta?RG_TIPOS[r.tipo_cuenta]||r.tipo_cuenta:'',r.cuenta||'',r.actualizado?fechaLocal(new Date(r.actualizado)):'']);
+  (_personal||[]).filter(p=>p.activo&&!porP[p.id]&&!['supervisor','responsable'].includes(p.puesto_def)).forEach(p=>F.push([p.nombre,'','','En el personal · sin datos',(p.posiciones&&p.posiciones.length?p.posiciones:[p.puesto_def]).filter(Boolean).map(nombrePos).join(', '),'','','','']));
+  F.sort((a,b)=>(a[7]?0:1)-(b[7]?0:1)||a[0].localeCompare(b[0]));
+  return [['Nombre','Cédula','Celular','Estado','Posiciones','Banco','Tipo de cuenta','Número de cuenta','Actualizado'],...F];
+}
 var _rep={id:'asisGeneral',desde:'',hasta:''}, _repCarga=null, _repArch=null;   // var: el menú se pinta antes de esta línea
 // Todas las tablas del rango (asistencia incluida, si ya está cargada)
 function tablasReporte(){
   const R=construirReportes(null,{desde:_rep.desde,hasta:_rep.hasta,tipo:_rep.tipo||''}), out={};
   R.forEach(x=>out[x.id]=x.filas);
   if(_asist.desde===_rep.desde&&_asist.hasta===_rep.hasta&&_asist.marcas){ const a=tablasAsistencia(); out.asisGeneral=a.res; out.asisDetalle=a.dia; out.marcajes=a.raw; }
+  if(_cand.L&&currentUser&&currentUser.rol==='admin') out.pago=filasPago();
   return out;
 }
 function htmlReportes(){
   if(!_rep.desde){ _rep.hasta=hoyStr(); _rep.desde=fechaMenos(hoyStr(),14); }
-  const def=REPORTES.find(r=>r.id===_rep.id)||REPORTES[0]; _rep.id=def.id;
+  const V=reportesVisibles(), def=V.find(r=>r.id===_rep.id)||V[0]; _rep.id=def.id;
   const faltan=archivosFaltan(_rep.desde,_rep.hasta);
   if(faltan.length&&!_repArch) _repArch=cargarArchivos(faltan).then(()=>{ _repArch=null; pintarReportes(); });
-  const listo=!faltan.length&&(!esAsis(def.id)||(_asist.desde===_rep.desde&&_asist.hasta===_rep.hasta&&_asist.marcas));
+  if(def.id==='pago'&&!_cand.L&&!_cand.cargando) cargarCandidatos(true).then(pintarReportes);
+  const listo=def.id==='pago'?!!_cand.L:!faltan.length&&(!esAsis(def.id)||(_asist.desde===_rep.desde&&_asist.hasta===_rep.hasta&&_asist.marcas));
   if(!faltan.length&&!listo&&!_repCarga) _repCarga=cargarAsistenciaRep();
   const T=listo?tablasReporte():{}, tab=T[def.id]||[[]], cab=tab[0]||[], filas=tab.slice(1), MAX=300;
   const celda=v=>typeof v==='number'?`<td class="num">${fmtN(v)}</td>`:`<td>${esc(v==null?'':String(v))}</td>`;
@@ -6265,9 +6280,9 @@ function htmlReportes(){
     <div class="rep-filtros"><div class="field"><label>Desde</label><input type="date" value="${_rep.desde}" onchange="_rep.desde=this.value;pintarReportes()"></div>
       <div class="field"><label>Hasta</label><input type="date" value="${_rep.hasta}" onchange="_rep.hasta=this.value;pintarReportes()"></div>
       ${REP_LINEA.includes(def.id)&&(S.lineasTipo||[]).length?`<div class="field"><label>Tipo de línea</label><select id="repTipo" onchange="_rep.tipo=this.value;pintarReportes()"><option value="">Todas las líneas</option>${(S.lineasTipo||[]).map(t=>`<option value="${t.id}"${_rep.tipo===t.id?' selected':''}>${esc(t.nombre)}</option>`).join('')}</select></div>`:''}
-      <div class="field"><label>Reporte</label><select onchange="irTab('rep:'+this.value)">${REPORTES.map(r=>`<option value="${r.id}"${r.id===def.id?' selected':''}>${esc(nombreReporte(r))}</option>`).join('')}</select></div>
+      <div class="field"><label>Reporte</label><select onchange="irTab('rep:'+this.value)">${V.map(r=>`<option value="${r.id}"${r.id===def.id?' selected':''}>${esc(nombreReporte(r))}</option>`).join('')}</select></div>
       <div class="chip-wrap" style="align-self:flex-end">${[['Hoy',0],['7 días',6],['15 días',14],['30 días',29]].map(([t,d])=>`<div class="chip${_rep.desde===fechaMenos(hoyStr(),d)&&_rep.hasta===hoyStr()?' selected':''}" onclick="_rep.desde=fechaMenos(hoyStr(),${d});_rep.hasta=hoyStr();pintarReportes()">${t}</div>`).join('')}</div></div>
-    ${!listo?`<div class="empty-text">${faltan.length?'Cargando meses archivados ('+faltan.join(', ')+')…':'Cargando los marcajes del período…'}</div>`:`<div class="rep-acc"><span>${filas.length} fila${filas.length===1?'':'s'} · ${etiquetaDia(_rep.desde)} a ${etiquetaDia(_rep.hasta).toLowerCase()}${REP_LINEA.includes(def.id)&&_rep.tipo&&tipoLinea(_rep.tipo)?' · '+esc(tipoLinea(_rep.tipo).nombre):''}</span>
+    ${!listo?`<div class="empty-text">${def.id==='pago'?'Cargando los datos del personal…':faltan.length?'Cargando meses archivados ('+faltan.join(', ')+')…':'Cargando los marcajes del período…'}</div>`:`<div class="rep-acc"><span>${filas.length} fila${filas.length===1?'':'s'}${def.id==='pago'?' · '+filas.filter(f=>f[7]).length+' con cuenta, '+filas.filter(f=>!f[7]).length+' sin cuenta':' · '+etiquetaDia(_rep.desde)+' a '+etiquetaDia(_rep.hasta).toLowerCase()}${REP_LINEA.includes(def.id)&&_rep.tipo&&tipoLinea(_rep.tipo)?' · '+esc(tipoLinea(_rep.tipo).nombre):''}</span>
       <span class="btn-row"><button class="btn btn-green btn-sm" onclick="descargarReporte('${def.id}')">Descargar este reporte</button><button class="btn btn-ghost btn-sm" onclick="descargarReporte('')">Descargar todos</button></span></div>
     ${filas.length&&def.id==='cuadLinea'?htmlCuadLinea(filas):filas.length?`<div class="rep-tabla"><table><thead><tr>${cab.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${filas.slice(0,MAX).map(f=>`<tr${f[0]==='TOTAL'?' class="rep-total"':f[1]==='Total del día'||(def.id==='cuadLinea'&&f[0]&&f[1]==='')?' class="rep-sub"':''}>${cab.map((_,k)=>celda(f[k])).join('')}</tr>`).join('')}</tbody></table></div>
       ${filas.length>MAX?`<div class="li-sub">Se muestran ${MAX} de ${filas.length} filas. El Excel trae todas.</div>`:''}`:'<div class="empty-text">Sin datos en estas fechas.</div>'}`}`;
@@ -6293,10 +6308,10 @@ async function cargarAsistenciaRep(){
 function pintarReportes(){ const el=document.getElementById('repBox'); if(el) el.innerHTML=htmlReportes(); }
 async function descargarReporte(id){
   if(_asist.desde!==_rep.desde||_asist.hasta!==_rep.hasta||!_asist.marcas) await cargarAsistenciaRep();
-  const T=tablasReporte(), sel=REPORTES.filter(r=>(!id||r.id===id)&&T[r.id]);
+  const T=tablasReporte(), sel=reportesVisibles().filter(r=>(id?r.id===id:r.id!=='pago')&&T[r.id]);
   const wb=XLSX.utils.book_new(); sel.forEach(r=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(T[r.id]),nombreReporte(r).slice(0,31)));
   const tl=_rep.tipo&&tipoLinea(_rep.tipo)&&(!id||REP_LINEA.includes(id))?'_'+tipoLinea(_rep.tipo).nombre.replace(/\W+/g,'_'):'';
-  XLSX.writeFile(wb,`${id?nombreReporte(sel[0]).replace(/\W+/g,'_'):'Reportes'}${tl}_${_rep.desde}_a_${_rep.hasta}.xlsx`);
+  XLSX.writeFile(wb,id==='pago'?`Datos_de_pago_${hoyStr()}.xlsx`:`${id?nombreReporte(sel[0]).replace(/\W+/g,'_'):'Reportes'}${tl}_${_rep.desde}_a_${_rep.hasta}.xlsx`);
 }
 var REP_IDS={'Detalle Tareas':'tareas','Resumen Turnos':'turnos','Costos por Cliente':'clientes','Eficiencia por Tarea':'eficiencia','Costos por Colaborador':'colaboradores',
   'Producción diaria':'produccion','Producción por línea':'prodLinea','Resumen por línea':'resLinea','Línea y cuadrilla':'cuadLinea','Líneas de producción':'lineas','Cuadrilla de línea':'cuadrilla','Paros de línea':'paros','Insumos de línea':'insumos'};
