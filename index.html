@@ -2136,6 +2136,32 @@ function compactarTurno(t){
   return sinVacios(o);
 }
 function expandirTurno(t){ if(!t||!t.cmp) return t; const m=eqMapDe(t.equipo); (t.historial||[]).forEach(h=>{ if(!h.cmp) h.cmp=1; expandirTarea(h,m); }); return t; }
+// ═══ T3 · COMPACTAR LO EXISTENTE ═══
+// Turnos cerrados antes de T2 (sin marca cmp) pasan al formato compacto. Antes: respaldo completo en el servidor; después se
+// comprueba que cada turno, guardado y vuelto a leer, da las mismas horas y los mismos montos. Si algo no cuadra, se deshace.
+const turnosViejos=()=>(S.turnosHistorial||[]).filter(t=>t&&!t.cmp&&!t._arch);
+function firmaTurno(t){ const k=calcTurno(t,t.historial||[],[],t.fin||Date.now()), r=x=>Math.round((+x||0)*1e4)/1e4;
+  return JSON.stringify([r(k.pagado),r(k.productivo),r(k.perdido),r(k.extra),r(k.extraAut),r(k.prodH),r(k.apoyoH),r(k.noprodH),r(k.libres),(t.historial||[]).length,
+    (t.historial||[]).reduce((a,h)=>a+(+h.cant||0),0),r(t.costoPagado),r(t.costoProductivo),r(t.costoPerdido)]); }
+async function compactarExistente(){
+  if(!currentUser||currentUser.rol!=='admin') return null;
+  const V=turnosViejos(); if(!V.length){ showToast('No hay turnos en el formato anterior','info'); return {n:0}; }
+  const antes={}, bytesAntes=V.reduce((a,t)=>a+JSON.stringify(t).length,0); V.forEach(t=>{ antes[t.id]=firmaTurno(t); });
+  const resp=await rpc('ch_respaldo_crear',{p_token:SESSION.token,p_key:STATE_KEY,p_motivo:'T3 · antes de compactar '+V.length+' turno(s)'});
+  // Prueba en una copia: compactar, volver a leer y comparar, antes de tocar el estado
+  const malos=V.filter(t=>{ const c=JSON.parse(JSON.stringify(compactarTurno({...t,cmp:1}))); expandirTurno(c); return firmaTurno(c)!==antes[t.id]; });
+  if(malos.length) throw new Error('No se compactó nada: '+malos.length+' turno(s) no darían los mismos totales ('+malos.map(t=>t.fecha).join(', ')+')');
+  const bytesDespues=V.reduce((a,t)=>a+JSON.stringify(compactarTurno({...t,cmp:1})).length,0);
+  V.forEach(t=>{ t.cmp=1; (t.historial||[]).forEach(h=>{ h.cmp=1; }); });
+  await save();
+  return {n:V.length,respaldo:resp,antes:bytesAntes,despues:bytesDespues};
+}
+async function botonCompactar(){
+  const n=turnosViejos().length;
+  if(!confirm('¿Compactar '+n+' turno(s) cerrados al formato liviano?\n\nAntes se guarda un respaldo completo en el servidor. Las horas y los montos de cada turno se comprueban y no cambian.')) return;
+  try{ const r=await compactarExistente(); if(r&&r.n) showToast(r.n+' turno(s) compactados: '+kb(r.antes)+' → '+kb(r.despues)+' (respaldo n.º '+r.respaldo+')'); renderInsights(); }
+  catch(e){ showToast(e.message,'error'); }
+}
 // ═══ ARCHIVO MENSUAL (E2) ═══
 // Turnos y líneas cerrados de meses anteriores viven en kv_store como <llave>_arch_AAAA-MM, comprimidos (gzip + base64).
 // Se cargan solo cuando un reporte o indicador pide esas fechas; en memoria llevan la marca _arch y nunca se guardan en la llave principal.
@@ -9752,6 +9778,10 @@ function htmlUso(){
     <div class="btn-row" style="margin-top:6px;flex-wrap:wrap">
       <button class="btn btn-ghost btn-sm" ${nC?'':'disabled'} onclick="if(confirm('¿Archivar ${nC} turno(s) y línea(s) de meses anteriores?'))archivarMeses().then(()=>renderInsights()).catch(e=>showToast(e.message,'error'))">Archivar meses anteriores${nC?' ('+nC+')':''}</button>
       <div class="chip${auto?' selected':''}" onclick="toggleArchivoAuto()">${auto?'Archivo automático: encendido':'Archivo automático: apagado'}</div></div>`;
+  const nV=turnosViejos().length;
+  h+=`<div class="asig-ttl">Formato liviano de los turnos</div>
+    <div class="li-sub">${nV?nV+' turno(s) cerrados siguen en el formato anterior y pesan '+kb(turnosViejos().reduce((a,t)=>a+JSON.stringify(t).length,0))+'. Al compactarlos se guarda antes un respaldo completo y se comprueba que las horas y los montos no cambian.':'Todos los turnos cerrados están en el formato liviano.'}</div>
+    ${nV?`<div class="btn-row" style="margin-top:6px"><button class="btn btn-ghost btn-sm" onclick="botonCompactar()">Compactar ${nV} turno(s) con respaldo</button></div>`:''}`;
   h+=`<div class="asig-ttl">Adopción · últimos ${_uso.dias} días</div>`;
   h+=_uso.err?`<div class="warn-box">${esc(_uso.err)}</div>`:!d?'<div class="li-sub">Cargando…</div>':`<table class="rt-table"><tr><th>Usuario</th><th>Último ingreso</th><th>Días activos</th><th>Guardados 7 d</th><th>Guardados ${_uso.dias} d</th><th>Equipo</th></tr>
     ${(d.usuarios||[]).map(x=>`<tr><td>${esc(x.nombre||x.usuario)} <span class="li-sub">${esc({admin:'Admin',supervisor:'Supervisor',responsable:'Responsable'}[x.rol]||x.rol||'')}</span></td><td>${fh(x.ultimoIngreso)}</td><td>${x.dias}</td><td>${x.g7}</td><td>${x.g}</td><td>${dev(x)}</td></tr>`).join('')}</table>
