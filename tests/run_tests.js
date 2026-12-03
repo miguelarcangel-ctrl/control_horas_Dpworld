@@ -192,6 +192,20 @@ async function newPage(browser, opts = {}) {
   console.log('   T2 · turno de referencia:', t2.bytesViejo, 'bytes →', t2.bytesNuevo, 'bytes (−' + t2.ahorro + '%)');
   ok(t2.presupuesto && t2.sinCopias, 'T2 · compactar al cerrar: el turno de referencia (15 personas, 40 tareas) pesa la mitad o menos (ids, sin recalculables ni vacíos, marcas solo tipo y hora)');
   ok(t2.mismos && t2.estable && t2.viejoIntacto, 'T2 · compactar al cerrar: mismos montos y reportes; guardar y leer es estable; lo cerrado antes no se toca');
+  // T3 · Compactar lo existente: respaldo, formato liviano y mismos totales al volver a leer
+  const t3 = await page.evaluate(async () => {
+    const SRV = window.__SRV, r = {}, V = turnosViejos(); r.hay = V.length;
+    const antes = Object.fromEntries(V.map(t => [t.id, firmaTurno(t)])), rep = () => JSON.stringify(construirReportes(null, {}).filter(x => !/Líne|Paros|Insumos|Producción/.test(x.nombre)).map(x => x.filas)), rep0 = rep();
+    const n0 = (SRV.respaldos || []).length, res = await compactarExistente();
+    r.respaldo = (SRV.respaldos || []).length === n0 + 1 && /T3/.test(SRV.respaldos[SRV.respaldos.length - 1].motivo);
+    const val = SRV.rows[STATE_KEY].value, mios = val.turnosHistorial.filter(t => antes[t.id]);
+    r.compacto = mios.length === V.length && mios.every(t => t.cmp === 1 && !t.marcasAplicadas && (t.historial || []).every(h => h.realProd === undefined && (h.colaboradores || []).every(c => typeof c === 'string' || !c.marcas)));
+    applyRemote(val); r.iguales = S.turnosHistorial.filter(t => antes[t.id]).every(t => firmaTurno(t) === antes[t.id]);
+    r.reportes = rep() === rep0; r.menos = res.despues < res.antes; r.ya = turnosViejos().length === 0;
+    r.bytes = res.antes + ' → ' + res.despues; return r; });
+  console.log('   T3 · turnos de prueba compactados:', t3.bytes, 'bytes');
+  ok(t3.hay > 0 && t3.respaldo && t3.compacto && t3.menos && t3.ya, 'T3 · compactar lo existente: respaldo en el servidor y turnos viejos al formato liviano');
+  ok(t3.iguales && t3.reportes, 'T3 · compactar lo existente: cada turno da las mismas horas y montos, y los reportes no cambian');
 
   // E2 · Archivo mensual
   const e2 = await page.evaluate(async () => {
@@ -203,13 +217,13 @@ async function newPage(browser, opts = {}) {
     S.lineas = [...gl, { id: 'arL1', fecha: d1, tipoId: 'tx', nombre: 'Línea X', cliente: 'CERNAC', meta: 10, horas: 8, letra: 'A', estado: 'cerrada', inicio: t0, fin: t0 + 8 * H, pallets: Array.from({ length: 9 }, (_, i) => t0 + i * 60000), personas: [] }];
     await save();
     const tot = () => { const R = construirReportes(null, { desde: mesAnt + '-01', hasta: mesAnt + '-31' }); return JSON.stringify(R.filter(x => ['Resumen Turnos', 'Líneas de producción', 'Producción diaria'].includes(x.nombre)).map(x => [x.filas[0], ...x.filas.slice(1).map(f => JSON.stringify(f)).sort()])); };
-    const nPrev = gt.filter(t => (t.fecha || '').startsWith(mesAnt)).length;
+    const nPrev = gt.filter(t => (t.fecha || '').startsWith(mesAnt)).length, r0 = (SRV.respaldos || []).length;   // T3 ya pudo dejar un respaldo
     const antes = tot(), bytesAntes = JSON.stringify(SRV.rows[STATE_KEY].value).length; await listarArchivos();
     r.candidatos = Object.keys(candidatosArchivo()).includes(mesAnt);   // puede haber meses más viejos en los datos de prueba
     const res = await archivarMeses(true);
     const row = SRV.rows[STATE_KEY + '_arch_' + mesAnt], v = row && JSON.parse(row.value);
     r.archiva = res.meses.some(x => x.mes === mesAnt) && v && v.fmt === 'gz' && v.turnos === nPrev + 2 && v.lineas === 1 + gl.filter(l => l.estado === 'cerrada' && (l.fecha || '').startsWith(mesAnt)).length;
-    r.respaldo = (SRV.respaldos || []).length === 1;
+    r.respaldo = (SRV.respaldos || []).length === r0 + 1;
     const val = SRV.rows[STATE_KEY].value; r.liviana = !val.turnosHistorial.some(t => t.fecha.startsWith(mesAnt)) && !val.lineas.some(l => l.id === 'arL1') && JSON.stringify(val).length < bytesAntes;
     r.mismos = tot() === antes;   // en memoria sigue viéndose igual
     // un equipo que entra después: lo archivado no está hasta que un reporte pide esas fechas
@@ -222,7 +236,7 @@ async function newPage(browser, opts = {}) {
     await save(); r.noVuelve = !SRV.rows[STATE_KEY].value.turnosHistorial.some(t => t.id === 'arT1');
     // segundo archivo del mismo mes: se integra sin repetir y no hace otro respaldo
     S.turnosHistorial.push(tv('arT3', d2)); await archivarMeses(true); const v2 = JSON.parse(SRV.rows[STATE_KEY + '_arch_' + mesAnt].value);
-    r.integra = v2.turnos === nPrev + 3 && (SRV.respaldos || []).length === 1;
+    r.integra = v2.turnos === nPrev + 3 && (SRV.respaldos || []).length === r0 + 1;
     // limpieza
     Object.keys(SRV.rows).filter(k => k.includes('_arch_')).forEach(k => delete SRV.rows[k]); SRV.respaldos = []; delete S._arch; _archLista = [];
     S.turnosHistorial = gt; S.lineas = gl; await save(); _rep = { id: 'asisGeneral', desde: '', hasta: '' }; setNav('supervisor'); return r; });
