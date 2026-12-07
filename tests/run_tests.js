@@ -1773,6 +1773,30 @@ async function newPage(browser, opts = {}) {
   });
   ok(rsup.tab && rsup.ve, 'supervisor: ve el submenú Reportería completo (sin los tableros de costos)');
   ok(rsup.sinCostos, 'supervisor: los reportes salen sin costos (horas por cliente y por colaborador)');
+  // T8 · Mi gente: asistencia de hoy y de la semana de SU bodega, solo lectura, sin cédula ni costos
+  const t8 = await page.evaluate(async () => {
+    const SRV = window.__SRV, hoy = hoyStr(), r = {}, cfg0 = S.config ? { ...S.config } : null;
+    S.config = { ...(S.config || {}), bodegas: ['Bodega A', 'Bodega B'] };
+    const at = (f, hm) => new Date(f + 'T' + hm + ':00').toISOString(), K = STATE_KEY, M0 = SRV.marcas.length;
+    const mk = (id, pid, nom, f, tipo, hm, bod) => SRV.marcas.push({ id, key: K, persona_id: pid, nombre: nom, fecha: f, tipo, puesto: 'operador', ts: at(f, hm), anulado: false, bodega: bod });
+    const ayer = fechaMenos(hoy, 1);
+    mk(98001, 'psup', currentUser.nombre, hoy, 'entrada', '07:50', 'Bodega A');
+    mk(98002, 'pmgA', 'Mía Gente A', hoy, 'entrada', '08:20', 'Bodega A');
+    mk(98003, 'pmgB', 'Otra Bodega B', hoy, 'entrada', '08:00', 'Bodega B');
+    if (ayer) { mk(98004, 'pmgA', 'Mía Gente A', ayer, 'entrada', '08:00', 'Bodega A'); mk(98005, 'pmgA', 'Mía Gente A', ayer, 'salida', '17:00', 'Bodega A'); }
+    const tabs = tabsDe(CATS.find(c => c.id === 'personal')).map(x => x[0]); r.menu = tabs.includes('ins:migente') && !tabs.includes('ins:asistencia');
+    _mg.hasta = null; irTab('ins:migente'); await cargarMiGente(); await new Promise(z => setTimeout(z, 100));
+    const el = document.getElementById('insightsContent'), html = el.innerHTML, txt = el.textContent;
+    r.bodega = bodegaMiGente().b === 'Bodega A' && bodegaMiGente().fija && !el.querySelector('.chip-wrap .chip');
+    r.hoy = /Mía Gente A/.test(el.querySelector('.mg-hoy').textContent) && !/Otra Bodega B/.test(txt) && /\+\d+ min/.test([...el.querySelectorAll('.mg-hoy tr')].find(tr => /Mía Gente A/.test(tr.textContent)).textContent);
+    r.semana = !ayer || /9/.test([...el.querySelectorAll('.mg-sem tr')].find(tr => /Mía Gente A/.test(tr.textContent)).textContent);
+    r.sinCostos = !/\$|costo|tarifa|cédula|cedula/i.test(txt) && !/abrirCorreccion|openModalPersona/.test(html);
+    SRV.marcas.splice(M0); if (cfg0) S.config = cfg0; else delete S.config; _mg.hasta = null; setNav('supervisor');
+    return r; });
+  ok(t8.menu, 'T8 · Mi gente: el supervisor la tiene en el menú (y no ve la planilla del administrador)');
+  ok(t8.bodega && t8.hoy, 'T8 · Mi gente: hoy, solo su bodega (la de su propia entrada), con estado, horas y tardanza; no ve otra bodega');
+  ok(t8.semana, 'T8 · Mi gente: los últimos 7 días con las horas por día');
+  ok(t8.sinCostos, 'T8 · Mi gente: solo lectura, sin cédula ni costos');
 
   // 12) TV: solo con sesión de administrador
   const tv = await newPage(browser, { viewport: { width: 1600, height: 900 } });
