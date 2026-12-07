@@ -133,6 +133,9 @@ b,strong{font-weight:700}
 .hora-bar-fill{height:100%;border-radius:3px;background:var(--green);transition:width .5s ease;box-shadow:0 0 8px var(--gg)}
 .hora-legend{display:flex;justify-content:space-between;font-size:.62rem;color:var(--t3);margin-top:3px}
 .turno-actions{display:flex;gap:6px;flex-wrap:wrap}
+.tp-equipo>.sec-hdr{flex-wrap:wrap;row-gap:8px}.tp-equipo>.sec-hdr .sec-hdr-left{flex-shrink:0}
+@media(max-width:520px){.tp-equipo>.sec-hdr .sec-hdr-actions{flex-basis:100%;display:grid;grid-template-columns:1fr 1fr;gap:6px}.tp-equipo>.sec-hdr .sec-hdr-actions .btn{justify-content:center}}
+.turno-mas{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}.turno-mas.hidden{display:none}.turno-mas .btn{justify-content:center}
 #adminKPI{flex-wrap:wrap;gap:4px 12px;align-items:center;font-size:.72rem;color:var(--t2);background:rgba(var(--fg),.04);border:1px solid var(--b0);border-radius:7px;padding:7px 10px}
 .kpi-tag{font-family:'Barlow Condensed',sans-serif;font-size:9px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--accent);background:rgba(62,60,144,.3);border:1px solid rgba(169,167,255,.25);border-radius:10px;padding:1px 7px}
 
@@ -997,11 +1000,14 @@ body.con-sel .toast{bottom:96px}
         <div id="adminKPI" style="display:none;background:rgba(0,0,0,.2);border-radius:8px;padding:8px 11px;font-size:.7rem;line-height:1.7"></div>
         <div class="turno-actions">
           <button id="toolboxBtn" class="btn btn-sm" style="display:none;background:#F59E0B;color:#fff;border:none;border-radius:6px;padding:6px 11px;font-weight:700;font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;cursor:pointer" onclick="showToolboxScreen()">Toolbox</button>
-          <button class="btn btn-sm" style="background:var(--purple);color:#fff;border:none;border-radius:6px;padding:6px 11px;font-weight:700;font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;cursor:pointer" onclick="openModalPlanTarea()">Plan</button>
-          <button class="btn btn-sm" style="background:#6B7280;color:#fff;border:none;border-radius:6px;padding:6px 11px;font-weight:700;font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;cursor:pointer" onclick="openModalPlantilla()">Plantillas</button>
-          <button id="sobreBtn" class="btn btn-amber btn-sm" onclick="abrirSobre()">Sobretiempo</button>
           <button class="btn btn-green btn-sm" onclick="asignarDesdeBanner()">+ Tarea</button>
-          <button class="btn btn-ghost-w btn-sm" onclick="prepCerrarTurno()">Cerrar Turno</button>
+          <button id="masBtn" class="btn btn-ghost-w btn-sm" aria-expanded="false" aria-controls="turnoMas" onclick="toggleMasTurno()">Más</button>
+        </div>
+        <div class="turno-mas hidden" id="turnoMas" onclick="if(event.target.closest('button'))toggleMasTurno(false)">
+          <button class="btn btn-ghost-w btn-sm" onclick="openModalPlanTarea()">Plan del día</button>
+          <button class="btn btn-ghost-w btn-sm" onclick="openModalPlantilla()">Plantillas</button>
+          <button id="sobreBtn" class="btn btn-ghost-w btn-sm" onclick="abrirSobre()">Sobretiempo</button>
+          <button class="btn btn-ghost-w btn-sm" onclick="prepCerrarTurno()">Cerrar turno</button>
         </div>
       </div>
       <div class="tp-col tp-side">
@@ -2374,8 +2380,7 @@ function pasosTutorial(){
       P.push({nav:'supervisor',sel:'.turno-stats',t:'El turno en números',d:'Horas disponibles del equipo, horas trabajadas, no productivas (pausas) y sin registrar: tiempo en que alguien no tiene actividad.'});
       P.push({nav:'supervisor',sel:'#equipoList',t:'Tablero por persona',d:'Cada tarjeta es una persona. Tócala (o varias) y asigna una tarea o una pausa: la actividad anterior se cierra sola. Cuenta cantidades con +1 y +5.'});
       P.push({nav:'supervisor',sel:'button[onclick="asignarDesdeBanner()"]',t:'+ Tarea',d:'Asigna una tarea a las personas seleccionadas, o a todas las que están libres.'});
-      P.push({nav:'supervisor',sel:'#sobreBtn',t:'Sobretiempo',d:'Si hay que quedarse después de la jornada, actívalo con horas, motivo y quiénes se quedan. Lo que pase de la jornada sin activarlo queda como «sin autorizar».'});
-      P.push({nav:'supervisor',sel:'button[onclick="prepCerrarTurno()"]',t:'Cerrar turno',d:'Al final de la jornada. Antes pide las cantidades que falten.'});
+      P.push({nav:'supervisor',sel:'#masBtn',t:'Más',d:'Plan del día, plantillas, sobretiempo (si hay que quedarse después de la jornada; sin activarlo queda «sin autorizar») y cerrar turno al final de la jornada.'});
     }
   }
   if(rol==='responsable'||(S.lineasTipo||[]).length||rol==='admin'){
@@ -3243,6 +3248,9 @@ function revisarRegistroAvisos(){
   const k='avisos|equipo';
   if(_pushOk){ const n=_avisosApp.length; _avisosApp=_avisosApp.filter(a=>a.key!==k); if(n!==_avisosApp.length) pintarAvisosApp(); return; }
   const st=avisosEstado();
+  let visto=false; try{ visto=localStorage.getItem('ch_aviso_push_visto')==='1'; }catch(e){}
+  if(visto) return;
+  try{ localStorage.setItem('ch_aviso_push_visto','1'); }catch(e){}
   if(!_avisosApp.some(a=>a.key===k)){ _avisosApp.unshift({key:k,titulo:'Este teléfono no recibe avisos',cuerpo:st==='denied'?'Las notificaciones están bloqueadas: toca para ver cómo permitirlas.':st==='no'?'Este navegador no muestra avisos. En iPhone, instala la app y ábrela desde su ícono.':'Actívalos para enterarte de las llegadas y la producción aunque la app esté cerrada.',data:{accion:'avisos'}}); pintarAvisosApp(); }
 }
 // Prueba con la app cerrada: el servidor envía el aviso 20 s después
@@ -3674,7 +3682,7 @@ function pintarMenu(){
       const it={id:'fila:'+x[5],label:FILAS[x[5]],hint:'',group:c.t,badge:n,on:()=>{ DPW.cerrarMenu&&DPW.cerrarMenu(); irFila(c.id,x[5]); }}; vistas[x[5]]=it; items.push(it); return; }
     items.push({id:x[0],label:x[1].replace(' →',''),hint:x[4]?'se abre aparte':'',group:c.t,badge:n,on:()=>{ DPW.cerrarMenu&&DPW.cerrarMenu(); irTab(x[0]); }}); }); });
   items.push(
-    {id:'avisos',label:'Avisos',group:'Ayuda',hint:st==='denied'?'Bloqueados en este equipo':st==='granted'?'Elegir qué avisa':'Activar y elegir',hidden:IS_TV||!interno,on:()=>abrirAvisos()},
+    {id:'avisos',label:'Avisos',group:'Ayuda',badge:!_pushOk&&['admin','supervisor','responsable'].includes(currentUser&&currentUser.rol)&&!IS_TV?1:0,hint:st==='denied'?'Bloqueados en este equipo':st==='granted'?'Elegir qué avisa':'Activar y elegir',hidden:IS_TV||!interno,on:()=>abrirAvisos()},
     {id:'tutorial',label:'Ver tutorial',group:'Ayuda',hint:'qué es cada cosa',hidden:IS_TV||!currentUser,on:()=>{ DPW.cerrarMenu&&DPW.cerrarMenu(); iniciarTutorial(); }});
   const fAct=key&&filaDe(key);
   DPW.menu(items,fAct?'fila:'+fAct:(key||_nav),{plegable:true});
@@ -4312,7 +4320,7 @@ function renderLineas(){
   const v=document.getElementById('lineasList');
   if(v){
     document.getElementById('lineasHoyTitulo').textContent='Líneas de producción · '+new Date().toLocaleDateString('es-PA',{weekday:'long',day:'numeric',month:'long'});
-    v.innerHTML=htmlResumenLineas(L)+htmlBloques(L,hayTipos?'Sin líneas hoy. Usa + Línea hoy, o Planificar para otro día.':(currentUser&&currentUser.rol==='admin'?'Primero crea los tipos de línea en Configuración → Catálogo de líneas.':'Pide al administrador que configure los tipos de línea.'));
+    v.innerHTML=htmlResumenLineas(L)+htmlBloques(L,hayTipos?'Sin líneas hoy. Usa + Línea hoy, o Planificar para otro día.':(currentUser&&currentUser.rol==='admin'?'Primero crea los tipos de línea: qué se produce, su meta y su estándar.<div style="margin-top:10px"><button class="btn btn-green btn-sm" onclick="irTab(\'ins:lineasCfg\')">Crear tipo de línea</button></div>':'Aún no hay tipos de línea. Pide al administrador que los cree en Catálogos › Líneas.'));
     renderPlanesLinea();
   }
   const sec=document.getElementById('secLineas');
@@ -5515,6 +5523,8 @@ function pintarSel(){
   document.getElementById('tbBarN').textContent=_sel.size;
   const term=document.getElementById('tbTerminar'); if(term){ const hay=[..._sel].some(id=>actDe(id)); term.disabled=!hay; term.title=hay?'':'Las personas seleccionadas no tienen tarea en curso'; }
 }
+function toggleMasTurno(v){ const m=document.getElementById('turnoMas'), b=document.getElementById('masBtn'); if(!m) return; const ab=v==null?m.classList.contains('hidden'):v;
+  m.classList.toggle('hidden',!ab); if(b){ b.setAttribute('aria-expanded',String(ab)); b.textContent=ab?'Menos':'Más'; } }
 function asignarDesdeBanner(){ if(!_sel.size) selLibres(); if(_sel.size) abrirAsignar(); }
 
 // Tarjetas
