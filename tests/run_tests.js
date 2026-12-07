@@ -286,6 +286,19 @@ async function newPage(browser, opts = {}) {
   ok(t9.texto && t9.asignar, 'T9 · al asignar: «Meta X u/h · esperado Y en Z h para N personas»');
   ok(t9.prefill && t9.ambar && t9.rojo, 'T9 · al cerrar: % de cumplimiento con color (≥85 verde, 70–84 ámbar, <70 rojo) y la cantidad contada ya puesta');
   ok(t9.uno, 'T9 · al cerrar solo una persona, el esperado es el de esa persona');
+  // T10 · Banner con un primario y «Más»; Líneas sin tipos con botón
+  const t10 = await page.evaluate(async () => {
+    const r = {}; setNav('supervisor'); await new Promise(z => setTimeout(z, 50));
+    const vis = el => !!el && el.offsetParent !== null, acc = document.querySelector('.turno-actions');
+    r.primario = [...acc.querySelectorAll('button')].filter(vis).map(b => b.textContent.trim()).join('|') === '+ Tarea|Más' || /^(Toolbox\|)?\+ Tarea\|Más$/.test([...acc.querySelectorAll('button')].filter(vis).map(b => b.textContent.trim()).join('|'));
+    r.oculto = !vis(document.querySelector('#turnoMas button[onclick="prepCerrarTurno()"]'));
+    toggleMasTurno(); r.mas = ['Plan del día', 'Plantillas', 'Cerrar turno'].every(t => [...document.querySelectorAll('#turnoMas button')].some(b => vis(b) && b.textContent.trim() === t));
+    toggleMasTurno(false);
+    const LT = S.lineasTipo, L = S.lineas; S.lineasTipo = []; S.lineas = []; setNav('lineas'); await new Promise(z => setTimeout(z, 80));
+    const b = [...document.querySelectorAll('#lineasList button, #viewLineas button')].find(x => /Crear tipo de línea/.test(x.textContent)); r.lineas = !!b;
+    S.lineasTipo = LT; S.lineas = L; setNav('supervisor'); return r; });
+  ok(t10.primario && t10.oculto && t10.mas, 'T10 · banner del turno: un solo botón principal (+ Tarea) y el resto en «Más»');
+  ok(t10.lineas, 'T10 · Líneas sin tipos: botón «Crear tipo de línea»');
 
   // E2 · Archivo mensual
   const e2 = await page.evaluate(async () => {
@@ -1582,15 +1595,18 @@ async function newPage(browser, opts = {}) {
   // 9n) Teléfono sin registrar para avisos: aviso en la app; el admin ve quién tiene teléfono registrado
   const reg = await page.evaluate(async () => {
     const r = {}, SRV = window.__SRV; _avisosApp = []; _pushOk = false; setNav('supervisor');
-    revisarRegistroAvisos();
+    localStorage.removeItem('ch_aviso_push_visto'); revisarRegistroAvisos();
     r.card = _avisosApp.some(a => a.key === 'avisos|equipo') && /Este teléfono no recibe avisos/.test(document.getElementById('avisosApp').textContent) && /Activar avisos/.test(document.getElementById('avisosApp').textContent);
     tocarAviso(0); await new Promise(res => setTimeout(res, 80)); r.abre = !document.getElementById('modalAvisos').classList.contains('hidden'); hideModal('modalAvisos');
-    _pushOk = true; revisarRegistroAvisos(); r.sale = !_avisosApp.some(a => a.key === 'avisos|equipo');
+    _avisosApp = []; revisarRegistroAvisos(); r.unaVez = !_avisosApp.some(a => a.key === 'avisos|equipo');   // T10: la tarjeta sale una sola vez por equipo
+    pintarMenu(); r.punto = [...document.querySelectorAll('#dpwItems .dpw-item')].some(b => /Avisos/.test(b.textContent) && b.querySelector('.n, .badge, [class*="badge"]'));
+    revisarRegistroAvisos(); _avisosApp.unshift({ key: 'avisos|equipo', titulo: 'x', cuerpo: '' }); _pushOk = true; revisarRegistroAvisos(); r.sale = !_avisosApp.some(a => a.key === 'avisos|equipo');
     SRV.subs = [{ endpoint: 'https://push.example/a', usuario_id: 'u2', key: STATE_KEY }];
     await refreshUsuarios(); const html = _usuarios.map(u => u.username + ':' + equiposTxt(u)).join('|');
     r.usuarios = /super:.*avisos en 1 teléfono/.test(html) && /admin:.*sin teléfono para avisos/.test(html);
     SRV.subs = []; _pushOk = false; _avisosApp = []; pintarAvisosApp(); return r; });
   ok(reg.card && reg.abre && reg.sale, 'avisos: si este teléfono no está registrado, la app lo dice y lleva a activarlos; se quita al registrarse');
+  ok(reg.unaVez && reg.punto, 'T10 · avisos: la tarjeta «Este teléfono no recibe avisos» sale una vez; después queda el punto en Avisos del menú');
   ok(reg.usuarios, 'avisos: en Usuarios el admin ve quién tiene teléfono registrado y quién no');
 
   // 9o) Personal marcado sin turno abierto: aviso a los 15 min (también desde la tablet de marcaje); el kiosco no quita el registro de avisos
