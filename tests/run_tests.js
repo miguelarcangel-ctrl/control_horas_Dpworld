@@ -244,6 +244,24 @@ async function newPage(browser, opts = {}) {
   ok(t6.siete && t6.treinta && t6.rango && t6.todo && t6.guarda, 'T6 · filtro de fechas: Hoy / 7 / 30 días / mes / rango / todo filtran los turnos y se recuerda en el equipo');
   ok(t6.resumen && t6.secciones, 'T6 · filtro de fechas: el mismo filtro en Resumen, Por tarea, Por persona, Costos por cliente e Histórico; el Resumen cuenta solo el período');
   ok(t6.histRango, 'T6 · filtro de fechas: el Histórico muestra los turnos del rango elegido');
+  // T5 · Un solo rendimiento: horas ganadas ÷ horas-persona en tareas con estándar; % productivo para las horas
+  const t5 = await page.evaluate(async () => {
+    const r = {};
+    const ta = { id: 'x5', tareaId: 'zz', tarea: 'Picking', prod: 60, cant: 120, inicio: 0, fin: 36e5, colaboradores: [{ id: 'a' }, { id: 'b' }] };
+    r.ganadas = ganadasTarea(ta) === 2 && ganadasTarea({ ...ta, cantPend: true }) === null && ganadasTarea({ ...ta, prod: 0 }) === null;
+    const k = { horasPersonaTarea: () => 4, per: {} }; const rd = rendimientoDe([{ k, hist: [ta] }]);
+    r.rend = rd.pct === 50 && Math.abs(rd.ganadas - 2) < 1e-9 && rd.medidas === 4;
+    r.prodPct = pctProductivo({ baseH: 8, extra: 2, usadas: 5, prodH: 3 }) === 50 && pctProductivo({ baseH: 0, extra: 0, usadas: 0 }) === null;
+    ponRangoProd({ p: 'todo' });
+    const sec = async x => { abrirSeccion(x); await new Promise(z => setTimeout(z, 80)); return document.getElementById('insightsContent').innerHTML; };
+    const res = await sec('resumen'), pt = await sec('prodTareas'), pp = await sec('prodPersonas');
+    r.textos = /Rendimiento/.test(res) && /% productivo/.test(res) && /horas ganadas/.test(res) && /Horas ganadas/.test(pt) && /Rendimiento/.test(pt) && /Rendimiento/.test(pp);
+    r.sinEfic = ![res, pt, pp].some(h => />\s*Eficiencia\s*</.test(h));
+    const R = construirReportes(null, {}); const ef = R.find(x => x.nombre === 'Eficiencia por Tarea');
+    r.reporte = !!ef && ef.filas[0].includes('Horas ganadas') && ef.filas[0].includes('Rendimiento (%)');
+    ponRangoProd({ p: 'mes' }); setNav('supervisor'); return r; });
+  ok(t5.ganadas && t5.rend && t5.prodPct, 'T5 · rendimiento = horas ganadas ÷ horas-persona con estándar; % productivo = horas en tareas ÷ horas pagadas');
+  ok(t5.textos && t5.sinEfic && t5.reporte, 'T5 · Resumen, Por tarea, Por persona y el reporte muestran Rendimiento y % productivo con su explicación (sin «Eficiencia»)');
 
   // E2 · Archivo mensual
   const e2 = await page.evaluate(async () => {
