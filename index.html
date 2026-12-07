@@ -791,6 +791,8 @@ body.en-kiosco .toast,body.en-kiosco .dpw-hdr,body.en-kiosco .dpw-drawer,body.en
 .pc-timer{font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:1.05rem;font-variant-numeric:tabular-nums;color:var(--green)}
 .st-pausa .pc-timer{color:var(--amber)}.st-libre .pc-timer{color:var(--red-t)}
 .pc-cnt{display:flex;align-items:center;gap:4px;margin-top:auto}
+.pc-meta{font-size:.66rem;color:var(--t2);margin-top:3px;line-height:1.3}
+.cumpl{display:flex;align-items:baseline;gap:6px;margin-bottom:4px}.cumpl-pct{font-family:'Barlow Condensed',sans-serif;font-size:1.7rem;font-weight:800;line-height:1}
 .pc-cnt button{font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:.8rem;border:1px solid var(--b2);background:var(--card);color:var(--t);border-radius:6px;min-width:34px;height:30px;cursor:pointer;touch-action:manipulation}
 .pc-cnt button:active{transform:scale(.95)}
 .pc-cnt .pc-val{flex:1;text-align:center;font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:1.05rem;color:var(--t);cursor:pointer;line-height:1}
@@ -1239,6 +1241,7 @@ body.con-sel .toast{bottom:96px}
       <select id="nTareaSel"><option value="">— Seleccionar —</option></select></div>
     <div class="field"><label>Cliente</label><select id="nClienteSel"><option value="">— Seleccionar —</option></select></div>
     <div class="field"><label>Colaboradores asignados</label><div class="chip-wrap" id="colabTareaChips"></div></div>
+    <div class="info-box hidden" id="nTareaMeta"></div>
     <div class="field"><label>Notas (opcional)</label><textarea id="nTareaNota" placeholder="Instrucciones o detalles..."></textarea></div>
     <button class="btn btn-green btn-full" onclick="iniciarTarea()">Iniciar Tarea</button>
   </div>
@@ -1254,7 +1257,7 @@ body.con-sel .toast{bottom:96px}
       <input type="number" class="qty-input" id="cantEjec" min="0" placeholder="0">
     </div>
     <div class="field" id="eficRow" style="display:none">
-      <label>Rendimiento estimado</label>
+      <label>Cumplimiento de la meta</label>
       <div class="info-box" id="eficInfo"></div>
     </div>
     <div class="field"><label>Notas de cierre</label><textarea id="cerrarNota" placeholder="Observaciones..."></textarea></div>
@@ -5532,7 +5535,7 @@ function renderEquipo(){
     const cnt=est==='tarea'&&pideCantidad(a)?`<div class="pc-cnt" onclick="event.stopPropagation()">
       <button onclick="sumarCant('${a.id}',-1)" aria-label="Restar 1">−</button>
       <div class="pc-val" onclick="editarCantActiva('${a.id}')">${a.cantAcum||0}<small>${esc(a.unidad||'unid')}s</small></div>
-      <button onclick="sumarCant('${a.id}',1)">+1</button><button onclick="sumarCant('${a.id}',5)">+5</button></div>`:'';
+      <button onclick="sumarCant('${a.id}',1)">+1</button><button onclick="sumarCant('${a.id}',5)">+5</button></div>${(cu=>cu?`<div class="pc-meta">Esperado a esta hora <b>${fmtCant(cu.esp)}</b>${a.cantAcum>0?` · van <b>${fmtCant(a.cantAcum)}</b> · <b style="color:${COLOR_REND(cu.pct)}">${cu.pct}%</b>`:` · meta ${fmtCant(a.prod*Math.max(1,a.colaboradores.length))}/h`}</div>`:'')(a.prod>0&&msH(Date.now()-a.inicio)>=0.25?cumplimientoTarea(a.prod,Math.max(1,a.colaboradores.length),msH(Date.now()-a.inicio),a.cantAcum||0):null)}`:'';
     return `<div class="pc st-${est}${_sel.has(c.id)?' sel':''}" data-pid="${c.id}" onclick="${est==='fuera'?'':`togglePersona('${c.id}')`}">
       <div class="pc-top"><div class="pc-av" style="background:${COLORS[i%COLORS.length]}">${iniciales(c.nombre)}</div>
         <div style="min-width:0;flex:1"><div class="pc-name">${esc(c.nombre)}</div><div class="pc-role">${{operador:'Operador',ag:'Ayudante General',supervisor:'Supervisor'}[c.cargo]||'Operador'}${c.marcas&&c.marcas.length?' · entró '+horaHM((c.marcas.find(m=>m.tipo==='entrada'&&!m.anulado)||{}).ts):''}${c.bodega&&hayBodegas()?' · '+esc(c.bodega):''}${c.cliente&&marcajeClienteOn()?' · '+esc(c.cliente):''}${(sobreActivo()||{personas:[]}).personas.includes(c.id)&&!fuera?'<span class="pc-st">Sobretiempo</span>':''}</div></div></div>
@@ -5551,6 +5554,17 @@ async function sumarCant(tid, n){
   t.cantAcum=Math.max(0,(t.cantAcum||0)+n); renderEquipo(); await save();
 }
 
+// T9 · Meta al asignar y cumplimiento al cerrar. El estándar del catálogo es por persona-hora.
+const fmtCant=n=>(Math.abs(n)>=10?Math.round(n):Math.round(n*10)/10).toLocaleString('es-PA');
+const plural=(u,n)=>u?(n===1?u:u+'s'):'unid.';
+// Horas que quedan de la jornada desde «desde» (sin el almuerzo si aún no ha pasado); al menos 1 h si ya terminó
+function horasRestantes(desde){ const fin=finJornada(); if(!fin) return 1; const ij=S.turno&&inicioJornadaTs(S.turno.fecha); if(ij&&desde<ij) desde=ij; let h=(fin-desde)/H_MS; const d=new Date(desde);
+  if(d.getHours()<12) h-=(getConfig().horasAlmuerzo||0); return h>=0.25?Math.round(h*2)/2:1; }
+function textoMeta(prod, unidad, nP, horas){ if(!(prod>0)) return '';
+  const r=prod*nP, y=r*horas;
+  return `Meta ${fmtCant(r)} ${plural(unidad,2)}/h · esperado ${fmtCant(y)} en ${fmtN(horas)} h para ${nP} persona${nP===1?'':'s'}`; }
+// Cumplimiento = hecho ÷ esperado para el tiempo transcurrido (mismo número que el rendimiento de la tarea)
+function cumplimientoTarea(prod, nP, horas, cant){ const esp=prod*nP*horas; return esp>0?{esp,pct:Math.round(cant/esp*100)}:null; }
 // Hoja "Asignar tarea"
 let _asig={cli:null,hace:0,tdId:null};
 function chipsHace(elId, actual, fn){
@@ -5589,7 +5603,7 @@ function renderAsigLineas(){
 function setAsigLinea(id){ _asig.linea=id; try{ sessionStorage.setItem('ch_asig_linea',id); }catch(e){} const l=lineaDe(id); if(l&&l.clienteId) _asig.cli=l.clienteId; renderAsigLineas(); renderAsigCli(); }
 function renderAsigBodegas(){ document.getElementById('asigBodegas').innerHTML=chipsBodega(_asig.bodega,'setAsigBodega'); }
 function setAsigBodega(b){ _asig.bodega=b; renderAsigBodegas(); }
-function setAsigHace(m){ _asig.hace=m; chipsHace('asigHace',m,'setAsigHace'); }
+function setAsigHace(m){ _asig.hace=m; chipsHace('asigHace',m,'setAsigHace'); renderAsigTareas(); }
 function frecuencias(){
   const f={}; [...S.turnosHistorial.slice(-20).flatMap(t=>t.historial||[]),...S.historial].forEach(h=>{ if(h.tareaId&&h.tareaId[0]!=='_') f[h.tareaId]=(f[h.tareaId]||0)+1; });
   return f;
@@ -5602,8 +5616,9 @@ function renderAsigTareas(){
   const plan=(S.turno.tareasDia||[]).filter(x=>x.estado==='pendiente'&&(!q||normTxt(x.tarea).includes(q)));
   if(plan.length){ h+='<div class="asig-ttl">Plan del día</div>'+plan.map(x=>`<button class="asig-btn plan" onclick="_asig.tdId='${x.id}';${x.clienteId?`_asig.cli='${x.clienteId}';`:''}elegirTarea('${x.tareaId}')"><span>${esc(x.tarea)}</span><small>${x.cantEsperada?x.cantEsperada+' '+esc(x.unidad||'')+'s':''}</small></button>`).join(''); }
   const frec=!q?tareas.filter(t=>f[t.id]).sort((a,b)=>f[b.id]-f[a.id]).slice(0,6):[];
-  if(frec.length) h+='<div class="asig-ttl">Frecuentes</div>'+frec.map(t=>btn(t,f[t.id]+' veces')).join('');
-  h+='<div class="asig-ttl">'+(q?'Resultados':'Todas')+'</div>'+(tareas.length?tareas.slice().sort((a,b)=>a.nombre.localeCompare(b.nombre)).map(t=>btn(t,t.prod>0?t.prod+' '+t.unidad+'s/h':'')).join(''):'<div class="empty-text">Sin resultados</div>');
+  if(frec.length) h+='<div class="asig-ttl">Frecuentes</div>'+frec.map(t=>btn(t,(t.sinProd?'':textoMeta(+t.prod||0,t.unidad,Math.max(1,_sel.size),horasRestantes(Date.now()-(_asig.hace||0)*60000))+' · ')+f[t.id]+' veces')).join('');
+  const nP=Math.max(1,_sel.size), hR=horasRestantes(Date.now()-(_asig.hace||0)*60000), meta=t=>t.sinProd?'':textoMeta(+t.prod||0,t.unidad,nP,hR);
+  h+='<div class="asig-ttl">'+(q?'Resultados':'Todas')+'</div>'+(tareas.length?tareas.slice().sort((a,b)=>a.nombre.localeCompare(b.nombre)).map(t=>btn(t,meta(t))).join(''):'<div class="empty-text">Sin resultados</div>');
   document.getElementById('asigTareas').innerHTML=h;
 }
 function elegirTarea(tareaId){ asignarTarea([..._sel],tareaId,_asig.cli,_asig.hace,_asig.tdId,_asig.linea,_asig.bodega); }
@@ -5664,11 +5679,15 @@ function prepModalTarea(){
     const ch=document.createElement('div');
     ch.className='chip'+(busy?' chip-busy':'');
     ch.dataset.id=c.id;ch.textContent=c.nombre+(busy?' (activo)':'');
-    ch.onclick=()=>{if(busy){showToast(c.nombre+' ya tiene tarea activa','error');return;}ch.classList.toggle('selected');};
+    ch.onclick=()=>{if(busy){showToast(c.nombre+' ya tiene tarea activa','error');return;}ch.classList.toggle('selected');pintarMetaNueva();};
     w.appendChild(ch);
   });
   document.getElementById('nTareaNota').value='';
+  ts.onchange=pintarMetaNueva; pintarMetaNueva();
 }
+function pintarMetaNueva(){ const el=document.getElementById('nTareaMeta'); if(!el) return;
+  const tc=S.tareasCat.find(t=>t.id===document.getElementById('nTareaSel').value), nP=document.querySelectorAll('#colabTareaChips .chip.selected').length;
+  const tx=tc&&!tc.sinProd&&nP?textoMeta(+tc.prod||0,tc.unidad,nP,horasRestantes(Date.now())):''; el.textContent=tx; el.classList.toggle('hidden',!tx); }
 async function iniciarTarea(){
   const tId=document.getElementById('nTareaSel').value,cId=document.getElementById('nClienteSel').value,nota=document.getElementById('nTareaNota').value;
   const colIds=[...document.querySelectorAll('#colabTareaChips .chip.selected')].map(c=>c.dataset.id);
@@ -5696,7 +5715,7 @@ async function iniciarTarea(){
   await save();hideModal('modalNuevaTarea');renderTareasActivas();renderEquipo();renderTareasDia();if(!document.getElementById('viewInsights').classList.contains('hidden'))renderInsights();
 }
 function selPersonaCierre(pid){
-  S._cerrandoPersonaId=pid;
+  S._cerrandoPersonaId=pid; setTimeout(pintarCumplimiento,0);
   document.querySelectorAll('[id^="cpBtn_"]').forEach(b=>{
     const active=b.id==='cpBtn_'+pid;
     b.style.background=active?'rgba(0,195,137,.12)':'rgba(var(--fg),.04)';
@@ -5728,16 +5747,20 @@ function prepCerrarTarea(id){
   const qtyRow=document.querySelector('.qty-row');
   if(qtyRow) qtyRow.style.display=isSinProd?'none':'flex';
   document.getElementById('cantLabel').textContent=t.prod>0?'Cantidad ejecutada ('+t.unidad+'s)':'Cantidad ejecutada';
-  document.getElementById('cantEjec').value='';document.getElementById('cerrarNota').value='';
+  document.getElementById('cantEjec').value=t.cantAcum>0?t.cantAcum:'';document.getElementById('cerrarNota').value='';
   document.getElementById('eficRow').style.display='none';
-  document.getElementById('cantEjec').oninput=function(){
-    if(!t.prod)return;const cant=parseFloat(this.value)||0,dH=msH(Date.now()-t.inicio);
-    const nP=Math.max(1,(t.colaboradores||[]).length), rp=dH>0?cant/dH:0, efic=t.prod>0?(rp/(t.prod*nP))*100:0;
-    document.getElementById('eficRow').style.display='flex';
-    const col=COLOR_REND(Math.round(efic));
-    document.getElementById('eficInfo').innerHTML=`Ritmo: <b>${rp.toFixed(1)} ${t.unidad}s/h</b> · Estándar: <b>${t.prod} por persona-hora</b>${nP>1?' × '+nP+' personas':''}<br>Rendimiento: <b style="color:${col}">${Math.round(efic)}%</b> <span class="muted">(horas ganadas ÷ horas-persona)</span>`;
-  };
+  document.getElementById('cantEjec').oninput=pintarCumplimiento; pintarCumplimiento();
   showModal('modalCerrarTarea');
+}
+// T9 · % de cumplimiento al cerrar: hecho ÷ esperado (estándar × personas × horas transcurridas)
+function pintarCumplimiento(){
+  const t=S.tareasActivas.find(x=>x.id===S.cerrandoId), row=document.getElementById('eficRow'); if(!t||!row) return;
+  const v=document.getElementById('cantEjec').value; if(!(t.prod>0)||v===''){ row.style.display='none'; return; }
+  const cant=parseFloat(v)||0, dH=msH(Date.now()-t.inicio), uno=S._cerrandoPersonaId&&S._cerrandoPersonaId!=='todos'&&(t.colaboradores||[]).length>1;
+  const nP=uno?1:Math.max(1,(t.colaboradores||[]).length), cu=cumplimientoTarea(t.prod,nP,dH,cant); if(!cu){ row.style.display='none'; return; }
+  row.style.display='flex';
+  document.getElementById('eficInfo').innerHTML=`<div class="cumpl"><b class="cumpl-pct" style="color:${COLOR_REND(cu.pct)}">${cu.pct}%</b><span>de cumplimiento</span></div>`+
+    `Esperado en ${fmtN(dH)} h para ${nP} persona${nP===1?'':'s'}: <b>${fmtCant(cu.esp)} ${plural(t.unidad,2)}</b> · hecho: <b>${fmtCant(cant)}</b><br><span class="muted">Meta ${fmtCant(t.prod*nP)} ${plural(t.unidad,2)}/h (${t.prod} por persona-hora). Verde desde 85 %, ámbar 70–84 %, rojo menos de 70 %.</span>`;
 }
 async function confirmarCierre(){
   const t=S.tareasActivas.find(x=>x.id===S.cerrandoId);if(!t)return;

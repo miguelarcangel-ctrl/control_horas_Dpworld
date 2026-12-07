@@ -262,6 +262,30 @@ async function newPage(browser, opts = {}) {
     ponRangoProd({ p: 'mes' }); setNav('supervisor'); return r; });
   ok(t5.ganadas && t5.rend && t5.prodPct, 'T5 · rendimiento = horas ganadas ÷ horas-persona con estándar; % productivo = horas en tareas ÷ horas pagadas');
   ok(t5.textos && t5.sinEfic && t5.reporte, 'T5 · Resumen, Por tarea, Por persona y el reporte muestran Rendimiento y % productivo con su explicación (sin «Eficiencia»)');
+  // T9 · Meta al asignar y % de cumplimiento al cerrar
+  const t9 = await page.evaluate(async () => {
+    const r = {}, T0 = S.turno, A0 = S.tareasActivas;
+    r.texto = textoMeta(60, 'caja', 2, 4) === 'Meta 120 cajas/h · esperado 480 en 4 h para 2 personas' && textoMeta(0, 'caja', 2, 4) === '';
+    S.turno = T0 || { id: 'tT9', fecha: hoyStr(), hora: '08:00', inicio: Date.now() - 2 * 36e5, jornada: 'completa', hpPorPersona: 8, equipo: [{ id: 'q1', nombre: 'Uno Prueba', cargo: 'operador' }, { id: 'q2', nombre: 'Dos Prueba', cargo: 'operador' }], tareasDia: [] };
+    const eq = S.turno.equipo.slice(0, 2);
+    _sel = new Set(eq.map(c => c.id)); abrirAsignar(); await new Promise(z => setTimeout(z, 50));
+    const tc = S.tareasCat.find(t => t.prod > 0 && !t.sinProd);
+    r.asignar = new RegExp('Meta ' + fmtCant(tc.prod * eq.length).replace('.', '\\.') + ' .*para ' + eq.length + ' personas').test(document.getElementById('asigTareas').textContent);
+    hideModal('modalAsignar'); limpiarSel && limpiarSel();
+    const ta = { id: 'taT9', tareaId: tc.id, tarea: tc.nombre, clienteId: 'x', cliente: 'X', colaboradores: eq, inicio: Date.now() - 36e5, prod: 60, unidad: 'caja', cantAcum: 102 };
+    S.tareasActivas = [ta];
+    prepCerrarTarea('taT9'); const box = () => document.getElementById('eficInfo'), pct = () => box().querySelector('.cumpl-pct');
+    r.prefill = document.getElementById('cantEjec').value === '102' && pct() && pct().textContent === '85%' && /var\(--green\)/.test(pct().getAttribute('style'));
+    const set = v => { const i = document.getElementById('cantEjec'); i.value = v; i.oninput(); };
+    set(90); r.ambar = pct().textContent === '75%' && /var\(--amber\)/.test(pct().getAttribute('style'));
+    set(60); r.rojo = pct().textContent === '50%' && /red/.test(pct().getAttribute('style'));
+    selPersonaCierre(eq[0].id); await new Promise(z => setTimeout(z, 10)); r.uno = pct().textContent === '100%';
+    const m = document.querySelector('#modalCerrarTarea .modal'); r.visible = box().getBoundingClientRect().bottom <= window.innerHeight || m.scrollHeight <= window.innerHeight;
+    hideModal('modalCerrarTarea'); S.tareasActivas = A0; S.turno = T0; S.cerrandoId = null;
+    return r; });
+  ok(t9.texto && t9.asignar, 'T9 · al asignar: «Meta X u/h · esperado Y en Z h para N personas»');
+  ok(t9.prefill && t9.ambar && t9.rojo, 'T9 · al cerrar: % de cumplimiento con color (≥85 verde, 70–84 ámbar, <70 rojo) y la cantidad contada ya puesta');
+  ok(t9.uno, 'T9 · al cerrar solo una persona, el esperado es el de esa persona');
 
   // E2 · Archivo mensual
   const e2 = await page.evaluate(async () => {
