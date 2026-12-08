@@ -2283,6 +2283,59 @@ async function newPage(browser, opts = {}) {
     await cu.ctx.close();
   }
 
+  // T16 · Límite legal del sobretiempo: 3 h al día y 9 a la semana; lo que pasa se paga ×1.75; aviso 30 min antes
+  {
+    const so = await newPage(browser);
+    await so.page.goto(BASE); await so.page.waitForTimeout(400);
+    await so.page.fill('#loginUser', 'admin'); await so.page.fill('#loginPass', 'secreto1'); await so.page.click('#loginBtn'); await so.page.waitForTimeout(1500);
+    const a = await so.page.evaluate(async () => {
+      const r = {}, cfg = getConfig(), hist0 = S.turnosHistorial;
+      const lun = lunesDe(hoyStr()), dia = i => { const d = new Date(lun + 'T12:00:00'); d.setDate(d.getDate() + i); return fechaLocal(d); };
+      const per = { id: 'pX', nombre: 'Prueba Sobretiempo', cargo: 'operador' };
+      // turno cerrado de 8 h de jornada; la persona trabaja 8 + extra horas en una tarea
+      const mk = (i, extra) => { const ini = new Date(dia(i) + 'T08:00:00').getTime(), h = 8 + extra;
+        return { id: 'tS' + i, fecha: dia(i), inicio: ini, fin: ini + h * 3600000, hpPorPersona: 8, equipo: [{ ...per }],
+          historial: [{ id: 'hS' + i, tarea: 'Carga', tareaId: 't1', inicio: ini, fin: ini + h * 3600000, colaboradores: [{ ...per }] }] }; };
+      const rate = costoHora('pX', 'operador', dia(0)), mST = cfg.multSobretiempo || 1.5;
+      // un día con 4 h extra: 3 a ×1.5 y 1 a ×1.75
+      S.turnosHistorial = [mk(0, 4)];
+      let p = engTurnoCerrado(S.turnosHistorial[0]).per.pX;
+      r.dia = Math.abs(p.extraNormal - 3) < 1e-6 && Math.abs(p.exceso - 1) < 1e-6 && Math.abs(p.pagado - (rate * 8 + rate * mST * 3 + rate * 1.75)) < 0.01;
+      // semana: lunes a jueves 2.5 h extra cada día = 10 h; el jueves 1.5 h quedan a ×1.5 (hasta 9) y 1 h a ×1.75
+      S.turnosHistorial = [0, 1, 2, 3].map(i => mk(i, 2.5));
+      const e3 = engTurnoCerrado(S.turnosHistorial[3]); p = e3.per.pX;
+      r.semana = Math.abs(p.extraSemPrev - 7.5) < 1e-6 && Math.abs(p.extraNormal - 1.5) < 1e-6 && Math.abs(p.exceso - 1) < 1e-6 && Math.abs(e3.exceso - 1) < 1e-6
+        && engTurnoCerrado(S.turnosHistorial[1]).per.pX.exceso === 0;
+      // la semana siguiente empieza de cero
+      const sig = mk(7, 2.5); S.turnosHistorial.push(sig); r.reinicia = engTurnoCerrado(sig).per.pX.extraSemPrev === 0;
+      // configurable
+      S.config = { ...(S.config || {}), multExceso: 2 }; S.turnosHistorial = [mk(0, 4)]; p = engTurnoCerrado(S.turnosHistorial[0]).per.pX;
+      r.config = Math.abs(p.pagado - (rate * 8 + rate * mST * 3 + rate * 2)) < 0.01; delete S.config.multExceso;
+      r.cfgCampo = !!document.getElementById('cfgMultExceso') && CFG_FIELDS.some(f => f[1] === 'multExceso') && DEFAULT_CONFIG.multExceso === 1.75;
+      // aviso obligatorio: 2.5 h extra hoy → «cerca»; 3 h → «pasó»
+      S.turnosHistorial = hist0;
+      r.oblig = AVISOS_OBLIG.supervisor.includes('tur_sobre_lim') && AVISOS_OBLIG.admin.includes('tur_sobre_lim') && AVISOS_CAT.some(g => g.items.some(x => x[0] === 'tur_sobre_lim'));
+      const c = S.turno.equipo.find(x => x.cargo !== 'supervisor'), ini = Date.now() - 10.6 * 3600000;
+      const t0 = { ...S.turno }, h0 = S.historial, a0 = S.tareasActivas;
+      S.turno.hpPorPersona = 8; S.turno.inicio = ini; S.historial = []; S.tareasActivas = [{ id: 'aS', tarea: 'Carga', tareaId: 't1', inicio: ini, colaboradores: [{ id: c.id, nombre: c.nombre, cargo: c.cargo }] }];
+      _avisosApp = []; avisarLimiteSobre(Date.now());
+      const av = _avisosApp.find(x => x.key.startsWith('lim|') && x.data.pid === c.id);
+      r.cerca = !!av && /Cerca del límite legal/.test(av.titulo) && /75 %/.test(av.cuerpo) && av.data.accion === 'limite';
+      S.tareasActivas[0].inicio = Date.now() - 11.2 * 3600000; S.turno.inicio = S.tareasActivas[0].inicio; avisarLimiteSobre(Date.now());
+      r.paso = _avisosApp.some(x => /Pasó el límite legal/.test(x.titulo) && x.data.pid === c.id);
+      Object.assign(S.turno, t0); S.historial = h0; S.tareasActivas = a0; _avisosApp = []; pintarAvisosApp();
+      // asistencia: columna nueva en el Excel
+      const T = tablasAsistencia(); r.excel = T && JSON.stringify(T).includes('Extra sobre el límite legal');
+      return r; });
+    ok(a.dia, 'T16 · en el día: las primeras 3 h extra con el recargo normal y lo que pasa ×1.75');
+    ok(a.semana && a.reinicia, 'T16 · en la semana (lunes a domingo): lo que pasa de 9 h extra ×1.75; la semana siguiente empieza de cero');
+    ok(a.config && a.cfgCampo, 'T16 · el recargo sobre el límite se configura (1.75 por omisión)');
+    ok(a.oblig && a.cerca && a.paso, 'T16 · aviso obligatorio a supervisores: cerca del límite (30 min antes) y al pasarlo');
+    ok(a.excel, 'T16 · asistencia: columna «Extra sobre el límite legal»');
+    ok(so.errors.length === 0, 'T16 sin errores JS (' + so.errors.join(' | ') + ')');
+    await so.ctx.close();
+  }
+
   // T13 · Seguridad: supervisor sin tarifas; bloqueo tras 5 intentos; PIN opcional
   {
     const sg = await newPage(browser);
