@@ -44,7 +44,10 @@
       const ex=SRV.users.find(x=>x.id===a.p_id);if(!ex){if(!a.p_pass)return err('CLAVE_CORTA');SRV.users.push({id:'u'+Math.random(),username:a.p_username,nombre:a.p_nombre,rol:a.p_rol,pass:a.p_pass,activo:true});}
       else{Object.assign(ex,{username:a.p_username,nombre:a.p_nombre,rol:a.p_rol});if(a.p_pass)ex.pass=a.p_pass;}return{data:null};},
     // Marcaje (misma semántica que 20261031_marcaje.sql; cédula en claro solo en el simulador)
-    ch_personal_list:a=>{if(!user(a.p_token))return err('SESION','28000');return{data:SRV.personal.filter(x=>x.key===a.p_key).map(x=>({id:x.id,nombre:x.nombre,puesto_def:x.puesto_def,activo:x.activo,tiene_cedula:!!x.cedula,contingente:!!x.contingente,creado_por:x.creado_por||null,posiciones:x.posiciones||[]})).sort((x,y)=>x.nombre.localeCompare(y.nombre))};},
+    ch_personal_list:a=>{if(!user(a.p_token))return err('SESION','28000');return{data:SRV.personal.filter(x=>x.key===a.p_key).map(x=>({id:x.id,nombre:x.nombre,puesto_def:x.puesto_def,activo:x.activo,tiene_cedula:!!x.cedula,contingente:!!x.contingente,creado_por:x.creado_por||null,posiciones:x.posiciones||[],certs:x.certs||[]})).sort((x,y)=>x.nombre.localeCompare(y.nombre))};},
+    ch_personal_certs:a=>{const u=user(a.p_token);if(!u)return err('SESION','28000');if(u.rol!=='admin')return err('PERMISO','42501');
+      const p=SRV.personal.find(x=>x.key===a.p_key&&x.id===a.p_id);if(!p)return err('NO_EXISTE');
+      p.certs=(a.p_certs||[]).filter(x=>/^[a-z][a-z0-9_]{0,39}$/.test(x.c||'')).map(x=>({c:x.c,v:/^\d{4}-\d{2}-\d{2}$/.test(x.v||'')?x.v:null}));return{data:p.certs,error:null};},
     ch_personal_upsert:a=>{const u=user(a.p_token);if(!u)return err('SESION','28000');
       const nuevo=!a.p_id||!SRV.personal.some(x=>x.key===a.p_key&&x.id===a.p_id);
       if(u.rol==='supervisor'){if(!nuevo)return err('PERMISO','42501');if(!normCed(a.p_cedula))return err('DATOS');}else if(u.rol!=='admin')return err('PERMISO','42501');
