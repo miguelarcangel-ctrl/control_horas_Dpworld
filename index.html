@@ -507,6 +507,9 @@ body.con-sel .avisos-app{bottom:90px}
 .pa-n{font-size:.82rem;font-weight:600}.pa-bar{height:14px;background:rgba(var(--fg),.05);border-radius:4px;overflow:hidden}.pa-bar span{display:block;height:100%;background:var(--accent);border-radius:0 4px 4px 0}.pa-bar span.pa-sin{background:var(--mid)}
 .pa-v{font-size:.8rem;white-space:nowrap}
 @media(max-width:700px){.pa-fila{grid-template-columns:1fr auto}.pa-bar{grid-column:1/-1;order:3}}
+.cu-lista{display:flex;flex-direction:column;gap:10px}.cu-card{border:1px solid var(--b2);border-radius:10px;padding:10px 12px}.cu-cab{display:flex;flex-direction:column;margin-bottom:6px}.cu-cab span{font-size:.75rem;color:var(--t2)}
+.cu-fila{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid var(--b1);font-size:.82rem}.cu-fila small{display:block;font-size:.7rem;color:var(--t2);font-weight:400}.cu-fila b{text-align:right;white-space:nowrap}
+.tc-cli{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}.tc-cli-f{display:flex;align-items:center;gap:6px;font-size:.75rem;color:var(--t2)}.tc-cli-f span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tc-cli-f input{width:78px!important;padding:6px 8px!important}
 .pin-link{display:block;width:100%;margin-top:10px;background:none;border:0;color:var(--dpw-indigo,#1A1060);font:600 13px var(--dpw-fd,inherit);text-decoration:underline;cursor:pointer;padding:4px}
 .pin-quien{font-size:14px;color:#555;margin:0 0 10px}.pin-quien b{color:#1A1060}
 .pin-in{letter-spacing:10px;font-size:22px!important;text-align:center}
@@ -1568,6 +1571,7 @@ body.con-sel .toast{bottom:96px}
         </select>
       </div>
     </div>
+    <div class="field" id="tcCliField"><label>Estándar por cliente (opcional)</label><div class="li-sub" style="margin-bottom:6px">Déjalo vacío para usar el general. Si un cliente rinde distinto, pon aquí su estándar: se usa al asignar la tarea a ese cliente.</div><div id="tcProdCli" class="tc-cli"></div></div>
     <div class="field"><label>Tipo de tiempo</label><select id="tcClase"><option value="productiva">Productiva (operación para el cliente)</option><option value="apoyo">Apoyo (supervisión, limpieza, capacitación, inventario interno)</option></select></div>
     <div class="field" id="tcExcelField"><label>Nombre en el Excel de ventas, por cliente</label><div id="tcExcel" style="display:flex;flex-direction:column;gap:6px"></div></div>
     <div class="field" id="tcEficField"><label>% Eficiencia para dimensionador</label><input type="number" id="tcEfic" placeholder="Ej. 85" min="1" max="100"></div>
@@ -5714,7 +5718,7 @@ async function asignarTarea(pids, tareaId, clienteId, haceMin, tdId, lineaId, bo
   const td=tdId?(S.turno.tareasDia||[]).find(x=>x.id===tdId):(S.turno.tareasDia||[]).find(x=>x.estado==='pendiente'&&x.tareaId===tareaId&&(!x.clienteId||x.clienteId===clienteId));
   if(td) td.estado='en_curso';
   S.tareasActivas.push({id:uid(),tareaId,tarea:tc.nombre,clienteId,cliente:cli.nombre,colaboradores:S.turno.equipo.filter(c=>pids.includes(c.id)),
-    inicio:ini,fin:null,nota:'',prod:tc.prod,unidad:tc.unidad,cantAcum:0,tdId:td?td.id:null,lineaId:lineaId||null,
+    inicio:ini,fin:null,nota:'',prod:stdTarea(tc,clienteId),unidad:tc.unidad,cantAcum:0,tdId:td?td.id:null,lineaId:lineaId||null,
     bodega:bodega||(lineaDe(lineaId)||{}).bodega||bodegaActual(S.turno.equipo.find(c=>c.id===pids[0]))||'',por:quien()});
   S.turno.ultCliente=clienteId;
   await trasCambio(tc.nombre+' · '+pids.length+' persona(s)');
@@ -5803,6 +5807,8 @@ const plural=(u,n)=>u?(n===1?u:u+'s'):'unid.';
 // Horas que quedan de la jornada desde «desde» (sin el almuerzo si aún no ha pasado); al menos 1 h si ya terminó
 function horasRestantes(desde){ const fin=finJornada(); if(!fin) return 1; const ij=S.turno&&inicioJornadaTs(S.turno.fecha); if(ij&&desde<ij) desde=ij; let h=(fin-desde)/H_MS; const d=new Date(desde);
   if(d.getHours()<12) h-=(getConfig().horasAlmuerzo||0); return h>=0.25?Math.round(h*2)/2:1; }
+// T15 · Estándar por cliente (opcional): si la tarea tiene uno para ese cliente, se usa en lugar del general
+function stdTarea(tc,cli){ if(!tc) return 0; const v=+((tc.prodCli||{})[cli]); return v>0?v:(+tc.prod||0); }
 function textoMeta(prod, unidad, nP, horas){ if(!(prod>0)) return '';
   const r=prod*nP, y=r*horas;
   return `Meta ${fmtCant(r)} ${plural(unidad,2)}/h · esperado ${fmtCant(y)} en ${fmtN(horas)} h para ${nP} persona${nP===1?'':'s'}`; }
@@ -5837,7 +5843,7 @@ function abrirAsignar(tdId){
   renderAsigCli(); chipsHace('asigHace',0,'setAsigHace'); renderAsigTareas();
   showModal('modalAsignar');
 }
-function renderAsigCli(){ document.getElementById('asigClientes').innerHTML=S.clientes.map(c=>`<div class="chip${c.id===_asig.cli?' selected':''}" onclick="_asig.cli='${c.id}';renderAsigCli()">${esc(c.nombre)}</div>`).join(''); }
+function renderAsigCli(){ document.getElementById('asigClientes').innerHTML=S.clientes.map(c=>`<div class="chip${c.id===_asig.cli?' selected':''}" onclick="_asig.cli='${c.id}';renderAsigCli();renderAsigTareas()">${esc(c.nombre)}</div>`).join(''); }
 function renderAsigLineas(){
   const enMarcha=(S.lineas||[]).filter(l=>l.estado==='corriendo');
   document.getElementById('asigLineas').innerHTML=`<div class="chip${!_asig.linea?' selected':''}" onclick="setAsigLinea('')">Ninguna</div>`+
@@ -5859,8 +5865,8 @@ function renderAsigTareas(){
   const plan=(S.turno.tareasDia||[]).filter(x=>x.estado==='pendiente'&&(!q||normTxt(x.tarea).includes(q)));
   if(plan.length){ h+='<div class="asig-ttl">Plan del día</div>'+plan.map(x=>`<button class="asig-btn plan" onclick="_asig.tdId='${x.id}';${x.clienteId?`_asig.cli='${x.clienteId}';`:''}elegirTarea('${x.tareaId}')"><span>${esc(x.tarea)}</span><small>${x.cantEsperada?x.cantEsperada+' '+esc(x.unidad||'')+'s':''}</small></button>`).join(''); }
   const frec=!q?tareas.filter(t=>f[t.id]).sort((a,b)=>f[b.id]-f[a.id]).slice(0,6):[];
-  if(frec.length) h+='<div class="asig-ttl">Frecuentes</div>'+frec.map(t=>btn(t,(t.sinProd?'':textoMeta(+t.prod||0,t.unidad,Math.max(1,_sel.size),horasRestantes(Date.now()-(_asig.hace||0)*60000))+' · ')+f[t.id]+' veces')).join('');
-  const nP=Math.max(1,_sel.size), hR=horasRestantes(Date.now()-(_asig.hace||0)*60000), meta=t=>t.sinProd?'':textoMeta(+t.prod||0,t.unidad,nP,hR);
+  if(frec.length) h+='<div class="asig-ttl">Frecuentes</div>'+frec.map(t=>btn(t,(t.sinProd?'':textoMeta(stdTarea(t,_asig.cli),t.unidad,Math.max(1,_sel.size),horasRestantes(Date.now()-(_asig.hace||0)*60000))+' · ')+f[t.id]+' veces')).join('');
+  const nP=Math.max(1,_sel.size), hR=horasRestantes(Date.now()-(_asig.hace||0)*60000), meta=t=>t.sinProd?'':textoMeta(stdTarea(t,_asig.cli),t.unidad,nP,hR);
   h+='<div class="asig-ttl">'+(q?'Resultados':'Todas')+'</div>'+(tareas.length?tareas.slice().sort((a,b)=>a.nombre.localeCompare(b.nombre)).map(t=>btn(t,meta(t))).join(''):'<div class="empty-text">Sin resultados</div>');
   document.getElementById('asigTareas').innerHTML=h;
 }
@@ -5930,7 +5936,7 @@ function prepModalTarea(){
 }
 function pintarMetaNueva(){ const el=document.getElementById('nTareaMeta'); if(!el) return;
   const tc=S.tareasCat.find(t=>t.id===document.getElementById('nTareaSel').value), nP=document.querySelectorAll('#colabTareaChips .chip.selected').length;
-  const tx=tc&&!tc.sinProd&&nP?textoMeta(+tc.prod||0,tc.unidad,nP,horasRestantes(Date.now())):''; el.textContent=tx; el.classList.toggle('hidden',!tx); }
+  const tx=tc&&!tc.sinProd&&nP?textoMeta(stdTarea(tc,document.getElementById('nClienteSel').value),tc.unidad,nP,horasRestantes(Date.now())):''; el.textContent=tx; el.classList.toggle('hidden',!tx); }
 async function iniciarTarea(){
   const tId=document.getElementById('nTareaSel').value,cId=document.getElementById('nClienteSel').value,nota=document.getElementById('nTareaNota').value;
   const colIds=[...document.querySelectorAll('#colabTareaChips .chip.selected')].map(c=>c.dataset.id);
@@ -5943,7 +5949,7 @@ async function iniciarTarea(){
   const nuevaTareaObj = {
     id: uid(), tareaId: tId, tarea: tc.nombre, clienteId: cId, cliente: cli.nombre,
     colaboradores: colabs, inicio: Date.now(), fin: null, nota,
-    prod: tc.prod, unidad: tc.unidad,
+    prod: stdTarea(tc, cId), unidad: tc.unidad,
     isRutina: !!rutVinculada,
     rutinaId: rutVinculada ? rutVinculada.id : null,
     rutinaPasos: rutVinculada ? rutVinculada.pasos.map(p => ({ pasoId: p.id, nombre: p.nombre, validado: false, colaboradorId: null, hora: null })) : [],
@@ -6307,12 +6313,17 @@ function openModalTareaCat(id){
     document.getElementById('tcSinProd').checked=false;
   }
   renderTcExcel(id?(S.tareasCat.find(x=>x.id===id)||{}).excel||{}:{});
+  renderTcProdCli(id?(S.tareasCat.find(x=>x.id===id)||{}).prodCli||{}:{});
   document.getElementById('tcClase').value=id?((S.tareasCat.find(x=>x.id===id)||{}).clase||'productiva'):'productiva';
   toggleSinProd();
   updateTcEficInfo();
   document.getElementById('tcProd').oninput=updateTcEficInfo;
   document.getElementById('tcEfic').oninput=updateTcEficInfo;
   showModal('modalTareaCat');
+}
+function renderTcProdCli(pc){
+  const C=S.clientes||[]; document.getElementById('tcCliField').style.display=C.length?'':'none';
+  document.getElementById('tcProdCli').innerHTML=C.map(c=>`<label class="tc-cli-f"><span>${esc(c.nombre)}</span><input type="number" min="0" step="0.1" data-cli="${esc(c.id)}" placeholder="General" value="${+pc[c.id]>0?pc[c.id]:''}"></label>`).join('');
 }
 // Un selector por cliente con sus actividades del Excel
 function renderTcExcel(excel){
@@ -6347,13 +6358,15 @@ async function guardarTareaCat(){
   const unidad=document.getElementById('tcUnidad').value;
   const sinProd=document.getElementById('tcSinProd')?.checked||false;
   const excel={}; document.querySelectorAll('#tcExcel select').forEach(x=>{ if(x.value) excel[x.dataset.cli]=x.value; });
+  const prodCli={}; document.querySelectorAll('#tcProdCli input').forEach(x=>{ const v=parseFloat(x.value); if(v>0&&v!==prod) prodCli[x.dataset.cli]=v; });
   const ocupada=Object.entries(excel).map(([cli,k])=>S.tareasCat.find(o=>o.id!==S.editingId&&(o.excel||{})[cli]===k)).find(Boolean);
   if(ocupada){ showToast('Esa actividad del Excel ya está en «'+ocupada.nombre+'»','error'); return; }
   if(S.editingId){
     const t=S.tareasCat.find(x=>x.id===S.editingId);
     t.nombre=nombre;t.desc=desc;t.prod=prod;t.unidad=unidad;t.efic=efic;t.sinProd=sinProd;t.excel=excel;t.clase=document.getElementById('tcClase').value;
+    if(Object.keys(prodCli).length) t.prodCli=prodCli; else delete t.prodCli;
   } else {
-    S.tareasCat.push({id:uid(),nombre,desc,prod,unidad,efic,sinProd,excel,clase:document.getElementById('tcClase').value});
+    S.tareasCat.push({id:uid(),nombre,desc,prod,unidad,efic,sinProd,excel,clase:document.getElementById('tcClase').value,...(Object.keys(prodCli).length?{prodCli}:{})});
   }
   S.editingId=null;await save();hideModal('modalTareaCat');renderInsights();renderAll();showToast('Tarea guardada');
 }
@@ -6557,6 +6570,17 @@ function construirReportes(turnoId, rango){
   const cliRows=[['Cliente','# Tareas','Horas-persona','Costo total ($)']];
   Object.entries(cliMap).sort((a,b)=>b[1].costo-a[1].costo).forEach(([cli,d])=>cliRows.push([cli,d.tareas,r2(d.horas),r2(d.costo)]));
   R.push({nombre:'Costos por Cliente',filas:cliRows});
+  // T15 · Costo por unidad por cliente y mes (mismas tareas y costos que «Por tarea» y «Costos por cliente»)
+  const cuMap={}; turnos.forEach(t=>{ const k=engOf(t), mes=(t.fecha||'').slice(0,7);
+    (t.historial||[]).forEach(ta=>{ if(esAlmuerzo(ta)||ta.isEspecial) return; const cli=ta.cliente||'N/A', u=ta.unidad||'', key=mes+'|'+cli+'|'+ta.tarea+'|'+u;
+      const o=cuMap[key]||(cuMap[key]={mes,cli,tarea:ta.tarea,u,cant:0,hp:0,costo:0,std:new Set()}); o.cant+=+ta.cant||0; o.hp+=k.horasPersonaTarea(ta); o.costo+=k.costoTarea(ta); if(+ta.prod>0) o.std.add(+ta.prod); }); });
+  const cuRows=[['Mes','Cliente','Tarea','Unidad','Estándar (u/h)','Cantidad','Horas-persona','Costo ($)','Costo por unidad ($)']], cuTot={hp:0,costo:0}, cuGr={};
+  Object.values(cuMap).forEach(o=>{ (cuGr[o.mes+'|'+o.cli]=cuGr[o.mes+'|'+o.cli]||[]).push(o); });
+  Object.keys(cuGr).sort((a,b)=>a.split('|')[0]===b.split('|')[0]?a.localeCompare(b):b.localeCompare(a)).forEach(g=>{ const L=cuGr[g].sort((a,b)=>b.costo-a.costo), st={cant:0,hp:0,costo:0}, us=new Set(L.map(o=>o.u));
+    L.forEach(o=>{ cuRows.push([o.mes,o.cli,o.tarea,o.u,[...o.std].map(fmtN).join(' / '),o.cant,r2(o.hp),r2(o.costo),o.cant>0?Math.round(o.costo/o.cant*1000)/1000:'']); st.cant+=o.cant; st.hp+=o.hp; st.costo+=o.costo; });
+    cuRows.push([L[0].mes,L[0].cli,'Total del cliente en el mes',us.size===1?[...us][0]:'','',us.size===1?st.cant:'',r2(st.hp),r2(st.costo),us.size===1&&st.cant>0?Math.round(st.costo/st.cant*1000)/1000:'']); cuTot.hp+=st.hp; cuTot.costo+=st.costo; });
+  if(Object.keys(cuGr).length) cuRows.push(['TOTAL','','','','','',r2(cuTot.hp),r2(cuTot.costo),'']);
+  R.push({nombre:'Costo por unidad',filas:cuRows});
 
   const eficMap={};turnos.forEach(t=>{const kT=engOf(t);(t.historial||[]).forEach(ta=>{const n=ta.tarea;if(!eficMap[n])eficMap[n]={count:0,horas:0,hp:0,cant:0,gan:0,med:0,prod:ta.prod,unidad:ta.unidad};const d=eficMap[n];d.count++;d.horas+=(ta.durH||0);d.hp+=kT.horasPersonaTarea(ta);d.cant+=(ta.cant||0);const x=ganadasTarea(ta);if(x!=null){d.gan+=x;d.med+=kT.horasPersonaTarea(ta);}});});
   const eficRows=[['Tarea','# Ejecuciones','Horas (reloj)','Horas-persona','Cantidad total','Real (u por persona-hora)','Estándar (u por persona-hora)','Horas ganadas','Rendimiento (%)','Unidad']];
@@ -6632,6 +6656,8 @@ function construirReportes(turnoId, rango){
   R.push({nombre:'Insumos de línea',filas:insRows});
 
   R.forEach(x=>{ x.id=REP_IDS[x.nombre]||x.nombre; });
+  // T15: el costo por unidad es solo del administrador (sin costos no dice nada)
+  if(!currentUser||currentUser.rol!=='admin'){ const i=R.findIndex(x=>x.id==='costoUnidad'); if(i>=0) R.splice(i,1); }
   // El supervisor ve la reportería sin costos (como en la Vista TV): se quitan las columnas de dinero
   if(!currentUser||currentUser.rol!=='admin') R.forEach(x=>{
     const cab=x.filas[0]||[], fuera=new Set(cab.map((c,i)=>/costo|\(\$\)|pagado|perdido/i.test(c)?i:-1).filter(i=>i>=0));
@@ -6647,6 +6673,7 @@ var REPORTES=[
   {id:'tareas',t:'Detalle de tareas'},{id:'turnos',t:'Resumen de turnos'},
   {id:'causasLibre',t:'Tiempo sin registrar por causa',d:'Pareto: las causas que más horas sin registrar dejan, de mayor a menor (turnos cerrados). Usa «30 días» para el mes.'},
   {id:'clientes',t:'Costos por cliente',ts:'Horas por cliente'},{id:'colaboradores',t:'Costos por colaborador',ts:'Horas por colaborador'},
+  {id:'costoUnidad',t:'Costo por unidad por cliente y mes',d:'Costo de cada tarea ÷ cantidad hecha, agrupado por cliente y mes, con el estándar usado. Cuadra con «Por tarea» y «Costos por cliente».',soloAdmin:true},
   {id:'eficiencia',t:'Rendimiento por tarea',d:'Horas ganadas (cantidad ÷ estándar) ÷ horas-persona de cada tarea'},{id:'produccion',t:'Producción diaria',d:'Lo realizado en el día y la meta: todas las líneas o solo el tipo que elijas'},{id:'cuadLinea',t:'Producción por línea y cuadrilla',d:'Cada línea (A, B, C…) con el total de pallets del rango y debajo las personas que estuvieron en ella'},{id:'resLinea',t:'Resumen de producción por línea',d:'Total de cada línea en el rango de fechas: lo realizado y la meta'},{id:'prodLinea',t:'Producción diaria por línea',d:'Cada línea de cada día: lo realizado y la meta, con el total del día y del período'},{id:'lineas',t:'Líneas de producción'},{id:'cuadrilla',t:'Cuadrilla de línea'},
   {id:'paros',t:'Paros de línea'},{id:'insumos',t:'Insumos de línea'},
   {id:'pago',t:'Datos de pago del personal',d:'Celular, banco, tipo y número de cuenta de cada persona (para planilla). No depende de las fechas.',soloAdmin:true}];
@@ -6654,7 +6681,7 @@ var REPORTES=[
 var REP_LINEA=['produccion','prodLinea','resLinea','cuadLinea','lineas','cuadrilla','paros','insumos'];
 function nombreReporte(r){ return (currentUser&&currentUser.rol!=='admin'&&r.ts)||r.t; }
 function esAsis(id){ return ['asisGeneral','asisDetalle','marcajes'].includes(id); }
-const REP_BLOQUES=[['Asistencia',['asisGeneral','asisDetalle','marcajes']],['Tareas y turnos',['tareas','turnos','causasLibre','eficiencia']],['Costos y horas',['clientes','colaboradores']],
+const REP_BLOQUES=[['Asistencia',['asisGeneral','asisDetalle','marcajes']],['Tareas y turnos',['tareas','turnos','causasLibre','eficiencia']],['Costos y horas',['clientes','colaboradores','costoUnidad']],
   ['Producción',['produccion','cuadLinea','resLinea','prodLinea']],['Líneas',['lineas','cuadrilla','paros','insumos']],['Personal',['pago']]];
 function htmlCatalogoRep(actual){ const V=reportesVisibles(), en=new Set(REP_BLOQUES.flatMap(b=>b[1])), extra=V.filter(r=>!en.has(r.id)).map(r=>r.id);
   // En celular el catálogo sale plegado para que el reporte se vea sin desplazar; en PC, abierto
@@ -6690,7 +6717,7 @@ function htmlReportes(){
   const listo=def.id==='pago'?!!_cand.L:!faltan.length&&(!esAsis(def.id)||(_asist.desde===_rep.desde&&_asist.hasta===_rep.hasta&&_asist.marcas));
   if(!faltan.length&&!listo&&!_repCarga) _repCarga=cargarAsistenciaRep();
   const T=listo?tablasReporte():{}, tab=T[def.id]||[[]], cab=tab[0]||[], filas=tab.slice(1), MAX=300;
-  const celda=v=>typeof v==='number'?`<td class="num">${fmtN(v)}</td>`:`<td>${esc(v==null?'':String(v))}</td>`;
+  const celda=v=>typeof v==='number'?`<td class="num">${Math.abs(v)<1&&v!==0?v.toLocaleString('es-PA',{maximumFractionDigits:3}):fmtN(v)}</td>`:`<td>${esc(v==null?'':String(v))}</td>`;
   return htmlCatalogoRep(def.id)+`<div class="rep-cab"><div class="rep-tit">${esc(nombreReporte(def))}</div>${def.d?`<div class="li-sub">${esc(def.d)}</div>`:''}</div>
     <div class="rep-filtros"><div class="field"><label>Desde</label><input type="date" value="${_rep.desde}" onchange="_rep.desde=this.value;pintarReportes()"></div>
       <div class="field"><label>Hasta</label><input type="date" value="${_rep.hasta}" onchange="_rep.hasta=this.value;pintarReportes()"></div>
@@ -6699,7 +6726,7 @@ function htmlReportes(){
       <div class="chip-wrap" style="align-self:flex-end">${[['Hoy',0],['7 días',6],['15 días',14],['30 días',29]].map(([t,d])=>`<div class="chip${_rep.desde===fechaMenos(hoyStr(),d)&&_rep.hasta===hoyStr()?' selected':''}" onclick="_rep.desde=fechaMenos(hoyStr(),${d});_rep.hasta=hoyStr();pintarReportes()">${t}</div>`).join('')}</div></div>
     ${!listo?`<div class="empty-text">${def.id==='pago'?'Cargando los datos del personal…':faltan.length?'Cargando meses archivados ('+faltan.join(', ')+')…':'Cargando los marcajes del período…'}</div>`:`<div class="rep-acc"><span>${filas.length} fila${filas.length===1?'':'s'}${def.id==='pago'?' · '+filas.filter(f=>f[7]).length+' con cuenta, '+filas.filter(f=>!f[7]).length+' sin cuenta':' · '+etiquetaDia(_rep.desde)+' a '+etiquetaDia(_rep.hasta).toLowerCase()}${REP_LINEA.includes(def.id)&&_rep.tipo&&tipoLinea(_rep.tipo)?' · '+esc(tipoLinea(_rep.tipo).nombre):''}</span>
       <span class="btn-row"><button class="btn btn-green btn-sm" onclick="descargarReporte('${def.id}')">Descargar este reporte</button><button class="btn btn-ghost btn-sm" onclick="descargarReporte('')">Descargar todos</button></span></div>
-    ${filas.length&&def.id==='causasLibre'?htmlPareto(filas):''}${filas.length&&def.id==='cuadLinea'?htmlCuadLinea(filas):filas.length?`<div class="rep-tabla"><table><thead><tr>${cab.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${filas.slice(0,MAX).map(f=>`<tr${f[0]==='TOTAL'?' class="rep-total"':f[1]==='Total del día'||(def.id==='cuadLinea'&&f[0]&&f[1]==='')?' class="rep-sub"':''}>${cab.map((_,k)=>celda(f[k])).join('')}</tr>`).join('')}</tbody></table></div>
+    ${filas.length&&def.id==='causasLibre'?htmlPareto(filas):''}${filas.length&&def.id==='costoUnidad'&&window.matchMedia('(max-width:700px)').matches?htmlCostoUnidad(filas):filas.length&&def.id==='cuadLinea'?htmlCuadLinea(filas):filas.length?`<div class="rep-tabla"><table><thead><tr>${cab.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${filas.slice(0,MAX).map(f=>`<tr${f[0]==='TOTAL'?' class="rep-total"':f[1]==='Total del día'||f[2]==='Total del cliente en el mes'||(def.id==='cuadLinea'&&f[0]&&f[1]==='')?' class="rep-sub"':''}>${cab.map((_,k)=>celda(f[k])).join('')}</tr>`).join('')}</tbody></table></div>
       ${filas.length>MAX?`<div class="li-sub">Se muestran ${MAX} de ${filas.length} filas. El Excel trae todas.</div>`:''}`:'<div class="empty-text">Sin datos en estas fechas.</div>'}`}`;
 }
 // T14 · Pareto en pantalla: barras de un solo color ordenadas de mayor a menor, con el % acumulado escrito al lado
@@ -6709,6 +6736,17 @@ function htmlPareto(F){
   return `<div class="pareto" role="img" aria-label="Horas sin registrar por causa, de mayor a menor">${L.map(f=>`<div class="pa-fila" title="${esc(f[0])}: ${fmtN(f[1])} h · ${f[2]}% del total · ${f[3]}% acumulado · ${f[4]} persona${f[4]===1?'':'s'}">
     <div class="pa-n">${esc(f[0])}</div><div class="pa-bar"><span class="${f[0]==='Sin causa'?'pa-sin':''}" style="width:${Math.max(1,f[1]/max*100)}%"></span></div>
     <div class="pa-v"><b>${fmtN(f[1])} h</b> <span class="muted">${f[2]}% · acum. ${f[3]}%</span></div></div>`).join('')}</div>`;
+}
+// T15 · Costo por unidad en celular: una tarjeta por cliente y mes, cada tarea con su costo por unidad
+function htmlCostoUnidad(F){
+  const $=v=>'$'+(Math.abs(v)<1&&v!==0?v.toLocaleString('es-PA',{maximumFractionDigits:3}):fmtN(v));
+  let h='<div class="cu-lista">', L=[];
+  F.forEach(f=>{
+    if(f[0]==='TOTAL'){ h+=`<div class="cq-total"><span>Total del período</span><b>${$(f[7])}</b><small>${fmtN(f[6])} h-persona</small></div>`; return; }
+    if(f[2]!=='Total del cliente en el mes'){ L.push(f); return; }
+    h+=`<div class="cu-card"><div class="cu-cab"><b>${esc(f[1])}</b><span>${esc(f[0])} · ${$(f[7])} · ${fmtN(f[6])} h${f[8]!==''?' · '+$(f[8])+' por '+esc(f[3]):''}</span></div>`+
+      L.map(x=>`<div class="cu-fila"><span>${esc(x[2])}<small>${x[5]>0?fmtN(x[5])+' '+esc(x[3])+(x[4]?' · estándar '+esc(x[4])+'/h':''):'sin cantidad · costo total'}</small></span><b>${x[8]!==''?$(x[8])+'<small>por '+esc(x[3])+'</small>':$(x[7])}</b></div>`).join('')+'</div>'; L=[]; });
+  return h+'</div>';
 }
 // «Producción por línea y cuadrilla» en pantalla: cada línea con su total de pallets y debajo las personas
 function htmlCuadLinea(F){
@@ -6736,7 +6774,7 @@ async function descargarReporte(id){
   const tl=_rep.tipo&&tipoLinea(_rep.tipo)&&(!id||REP_LINEA.includes(id))?'_'+tipoLinea(_rep.tipo).nombre.replace(/\W+/g,'_'):'';
   XLSX.writeFile(wb,id==='pago'?`Datos_de_pago_${hoyStr()}.xlsx`:`${id?nombreReporte(sel[0]).replace(/\W+/g,'_'):'Reportes'}${tl}_${_rep.desde}_a_${_rep.hasta}.xlsx`);
 }
-var REP_IDS={'Causas sin registrar':'causasLibre','Detalle Tareas':'tareas','Resumen Turnos':'turnos','Costos por Cliente':'clientes','Eficiencia por Tarea':'eficiencia','Costos por Colaborador':'colaboradores',
+var REP_IDS={'Costo por unidad':'costoUnidad','Causas sin registrar':'causasLibre','Detalle Tareas':'tareas','Resumen Turnos':'turnos','Costos por Cliente':'clientes','Eficiencia por Tarea':'eficiencia','Costos por Colaborador':'colaboradores',
   'Producción diaria':'produccion','Producción por línea':'prodLinea','Resumen por línea':'resLinea','Línea y cuadrilla':'cuadLinea','Líneas de producción':'lineas','Cuadrilla de línea':'cuadrilla','Paros de línea':'paros','Insumos de línea':'insumos'};
 function libroDe(R){ const wb=XLSX.utils.book_new(); R.forEach(x=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(x.filas),x.nombre.slice(0,31))); return wb; }
 function exportExcel(turnoId){
@@ -8148,7 +8186,7 @@ function renderInsights(){
       const pe=((t.prod||0)*(ef/100)).toFixed(1);
       const prStr=pr!=null?pr.toFixed(1)+' '+t.unidad+'s/h':'Sin datos';
       const prCol=pr!=null&&t.prod>0?(pr/t.prod*100)>=ef?'var(--green)':'var(--amber)':'var(--mid)';
-      const sinProdBadge=t.sinProd?'<span class="badge bgy" style="font-size:.58rem">Sin Productividad</span>':'';
+      const sinProdBadge=(t.sinProd?'<span class="badge bgy" style="font-size:.58rem">Sin Productividad</span>':'')+(Object.keys(t.prodCli||{}).length&&!t.sinProd?`<span class="badge bi" style="font-size:.58rem" title="${esc(Object.entries(t.prodCli).map(([c,v])=>((S.clientes||[]).find(x=>x.id===c)||{}).nombre+': '+v+' '+t.unidad+'s/h').join(' · '))}">Estándar propio · ${Object.keys(t.prodCli).length} cliente(s)</span>`:'');
       const exc=Object.keys(t.excel||{}).map(c=>(S.clientes.find(x=>x.id===c)||{}).nombre).filter(Boolean);
       const vincBadge=(S.maestro||[]).length&&!esAlmuerzo({tarea:t.nombre})?(exc.length?`<span class="badge bi" style="font-size:.58rem" title="Nombre en el Excel configurado para: ${exc.join(', ')}">Excel · ${exc.length} cliente(s)</span>`:'<span class="badge ba" style="font-size:.58rem">Sin nombre en Excel</span>'):'';
       h+=`<div class="list-item" style="flex-direction:column;align-items:flex-start;gap:5px">
@@ -9317,9 +9355,9 @@ function getDimTareas(){
     const tc=S.tareasCat.find(t=>t.id===tareaId);
     if(!tc) return;
     const efic=(tc.efic||85)/100;
-    const prodEfect=tc.prod*efic;
+    const prodEfect=stdTarea(tc,clienteId)*efic;
     const horas=prodEfect>0?cant/prodEfect:0;
-    result.push({tareaId,tarea:tc.nombre,clienteId,unidad:tc.unidad,prod:tc.prod,efic:tc.efic||85,prodEfect,cant,horas,rowId:row.id});
+    result.push({tareaId,tarea:tc.nombre,clienteId,unidad:tc.unidad,prod:stdTarea(tc,clienteId),efic:tc.efic||85,prodEfect,cant,horas,rowId:row.id});
   });
   return result;
 }

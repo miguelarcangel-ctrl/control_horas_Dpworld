@@ -127,7 +127,7 @@ async function newPage(browser, opts = {}) {
   // 8) Excel
   await page.evaluate(() => exportExcel(null));
   const x = await page.evaluate(() => window.__xlsx.w.s.map(s => s[0] + ':' + s[1].length));
-  ok(x.length === 14, 'Excel con 14 hojas (T14: causas sin registrar): ' + x.join(', '));
+  ok(x.length === 15, 'Excel con 15 hojas (T14 causas sin registrar, T15 costo por unidad): ' + x.join(', '));
   const rp = await page.evaluate(async () => {
     const r = {}; _rep = { id: 'asisGeneral', desde: '', hasta: '' };
     // T7: «Reportes» es una sola fila del menú; dentro, el catálogo por bloques con cada reporte (sin selector repetido)
@@ -486,7 +486,7 @@ async function newPage(browser, opts = {}) {
   ok(await page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())), 'app instalable: service worker registrado');
   ok(await page.evaluate(async () => (await (await fetch('manifest.webmanifest')).json()).icons.length >= 2), 'app instalable: manifest con íconos');
   await page.evaluate(() => exportExcel(null));
-  const x2 = await page.evaluate(() => window.__xlsx.w.s.slice(-14).map(s => s[1][0]));
+  const x2 = await page.evaluate(() => window.__xlsx.w.s.slice(-15).map(s => s[1][0]));
   ok(x2[0].includes('Tipo de tiempo') && x2[1].includes('Horas sin registrar') && x2.some((h, i) => i > 1 && h.includes('% productivo')), 'Excel: columnas de tiempos y nombre en Excel');
 
   // Marcajes de apoyo para las pruebas de líneas (personas temporales que se quitan al terminar)
@@ -594,7 +594,7 @@ async function newPage(browser, opts = {}) {
     r.cierre = l.estado === 'cerrada' && l.fin > 0;
     exportExcel(null);
     const hojas = ['Líneas de producción', 'Cuadrilla de línea'].map(n => window.__xlsx.w.s.find(x => x[0] === n)), lr = hojas[0][1].find(x => /^[A-Z]+ · Inserto botella$/.test(x[1]));
-    const det = window.__xlsx.w.s.slice(-14)[0][1]; const cols = det[0];
+    const det = window.__xlsx.w.s.slice(-15)[0][1]; const cols = det[0];
     const lh = hojas[0][1][0], cu = hojas[1];
     r.excel = lr && lr[lh.indexOf('Pallets')] === 3 && lr[lh.indexOf('Personas')] === 4 && !lh.includes('Paletizan') && Math.abs(lr[lh.indexOf('Horas operadores de apoyo')] - 2) < 0.05 && cu[0] === 'Cuadrilla de línea' && cu[1].length === 5 && det.some(x => x[cols.indexOf('Apoyo a línea')] === 'Inserto botella');
     r.insights = /Horas operadores/.test(buildLineasSection());
@@ -2241,6 +2241,46 @@ async function newPage(browser, opts = {}) {
     await cl.page.screenshot({ path: SHOTS + '/t14_pareto.png', fullPage: false });
     ok(cl.errors.length === 0, 'T14 sin errores JS (' + cl.errors.join(' | ') + ')');
     await cl.ctx.close();
+  }
+
+  // T15 · Estándar por cliente y costo por unidad por cliente y mes
+  {
+    const cu = await newPage(browser);
+    await cu.page.goto(BASE); await cu.page.waitForTimeout(400);
+    await cu.page.fill('#loginUser', 'admin'); await cu.page.fill('#loginPass', 'secreto1'); await cu.page.click('#loginBtn'); await cu.page.waitForTimeout(1500);
+    const a = await cu.page.evaluate(async () => {
+      const r = {}, t1 = S.tareasCat.find(t => t.id === 't1');
+      // editor del catálogo: un estándar por cliente, vacío = el general
+      openModalTareaCat('t1'); await new Promise(x => setTimeout(x, 200));
+      const ins = [...document.querySelectorAll('#tcProdCli input')];
+      r.editor = ins.length === S.clientes.length && ins.every(i => i.placeholder === 'General');
+      ins.find(i => i.dataset.cli === 'k2').value = '40'; ins.find(i => i.dataset.cli === 'k1').value = String(t1.prod);
+      await guardarTareaCat();
+      r.guarda = t1.prodCli && t1.prodCli.k2 === 40 && !('k1' in t1.prodCli) && /Estándar propio/.test(document.body.innerHTML);
+      // al asignar se usa el estándar del cliente
+      r.std = stdTarea(t1, 'k2') === 40 && stdTarea(t1, 'k1') === t1.prod;
+      _asig.cli = 'k2'; _sel = new Set(['c1']); const meta2 = (() => { renderAsigTareas(); return document.getElementById('asigTareas').textContent; })();
+      _asig.cli = 'k1'; renderAsigTareas(); const meta1 = document.getElementById('asigTareas').textContent; _sel = new Set();
+      r.meta = /Meta 40 /.test(meta2) && new RegExp('Meta ' + t1.prod + ' ').test(meta1);
+      const libre = S.turno.equipo.find(c => !actDe(c.id)); await asignarTarea([libre.id], 't1', 'k2', 0);
+      r.tarea = (S.tareasActivas.find(t => t.colaboradores.some(c => c.id === libre.id)) || {}).prod === 40;
+      // reporte: totales cuadran con «Costos por cliente» y con «Por tarea»
+      const R = construirReportes(null, { desde: '2000-01-01', hasta: hoyStr() }), F = R.find(x => x.id === 'costoUnidad').filas, C = R.find(x => x.id === 'clientes').filas;
+      const tot = F.find(f => f[0] === 'TOTAL'), totCli = C.slice(1).reduce((x, f) => x + f[3], 0);
+      let porTarea = 0; R.turnos.forEach(t => { const k = t.fin ? engTurnoCerrado(t) : calcTurno(t, t.historial || [], [], Date.now()); (t.historial || []).forEach(ta => { if (!esAlmuerzo(ta) && !ta.isEspecial) porTarea += k.costoTarea(ta); }); });
+      r.cuadra = !!tot && Math.abs(tot[7] - totCli) < 0.05 && Math.abs(tot[7] - porTarea) < 0.05 && tot[7] > 0;
+      const fila = F.find(f => f[2] === 'Descargue contenedor' && f[5] > 0);
+      r.unidad = !!fila && Math.abs(fila[8] - fila[7] / fila[5]) < 0.01 && /^\d{4}-\d{2}$/.test(fila[0]) && F.some(f => f[2] === 'Total del cliente en el mes');
+      _rep = { id: 'costoUnidad', desde: '2000-01-01', hasta: hoyStr() }; irTab('rep:costoUnidad'); await new Promise(x => setTimeout(x, 400));
+      r.vista = /Costo por unidad por cliente y mes/.test(document.getElementById('repBox').textContent) && (document.querySelectorAll('#repBox tr.rep-sub').length > 0 || document.querySelectorAll('#repBox .cu-card .cu-fila').length > 0);
+      return r; });
+    ok(a.editor && a.guarda, 'T15 · catálogo: estándar opcional por cliente (vacío o igual al general = usa el general)');
+    ok(a.std && a.meta && a.tarea, 'T15 · al asignar a ese cliente, la meta y la tarea usan su estándar');
+    ok(a.cuadra && a.unidad && a.vista, 'T15 · costo por unidad por cliente y mes: el total cuadra con «Por tarea» y «Costos por cliente»');
+    await cu.page.evaluate(() => { document.querySelector('.rep-cat') && (document.querySelector('.rep-cat').open = false); });
+    await cu.page.screenshot({ path: SHOTS + '/t15_costo_unidad.png' });
+    ok(cu.errors.length === 0, 'T15 sin errores JS (' + cu.errors.join(' | ') + ')');
+    await cu.ctx.close();
   }
 
   // T13 · Seguridad: supervisor sin tarifas; bloqueo tras 5 intentos; PIN opcional
