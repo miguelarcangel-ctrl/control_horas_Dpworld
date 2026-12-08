@@ -2397,6 +2397,68 @@ async function newPage(browser, opts = {}) {
     await ce.ctx.close();
   }
 
+  // Planificar por operación: producción + entradas + salidas en una sola plantilla
+  {
+    const po = await newPage(browser);
+    await po.page.goto(BASE); await po.page.waitForTimeout(400);
+    await po.page.fill('#loginUser', 'admin'); await po.page.fill('#loginPass', 'secreto1'); await po.page.click('#loginBtn'); await po.page.waitForTimeout(1500);
+    const a = await po.page.evaluate(async () => {
+      const r = {}, SRV = window.__SRV, k = 'ctrl_horas_test', espera = ms => new Promise(x => setTimeout(x, ms));
+      const T = o => calcPlanOp(o, {}, 8).tot;
+      // CLP 12 pack 60 + 1 sider + 3 cargues
+      const x = T({ prod: { 'Bodega 1 CLP': { tipo: '12', pal: 60, serv: false } }, siders: 1, cargues: 3 });
+      r.mixto = x.linea === 6 && x.reach === 1 && x.op === 2 && x.ag === 2 && x.total === 11;
+      // MSL: los movimientos van dentro del servicio
+      const m = T({ prod: { 'Bodega 2 MSL': { tipo: '6', pal: 80 } } });
+      r.msl = m.linea === 5 && m.reach === 0 && m.op === 0 && m.ag === 0;
+      // cargues: 1 → 1+1 · 4 → 1+1 · 5 y 8 → 2+1 · 9 → 3+2
+      const c = n => { const y = T({ cargues: n }); return y.op + '+' + y.ag; };
+      r.cargues = [c(1), c(4), c(5), c(8), c(9)].join(' ');
+      // cuello de botella: el reach con 4 siders y 12 pack en CLP pasa de 8 h
+      const R = calcPlanOp({ prod: { 'Bodega 1 CLP': { tipo: '12', pal: 60, serv: false } }, siders: 4 }, {}, 8);
+      r.cuello = R.A.some(a => /reach necesita/.test(a)) && R.A.some(a => /buffer de 12 a 16/.test(a));
+      // personal: 3 operadores (licencia vigente, vencida, sin licencia) y 2 ayudantes
+      const add = (id, nombre, puesto, certs) => { SRV.personal = SRV.personal.filter(z => !(z.key === k && z.id === id)); SRV.personal.push({ key: k, id, nombre, cedula: '8-9-' + id.length, puesto_def: puesto, activo: true, certs: certs || [] }); };
+      add('po1', 'Ana Operadora', 'operador', [{ c: 'licencia_montacargas', v: null }]);
+      add('po2', 'Beto Vencido', 'operador', [{ c: 'licencia_montacargas', v: '2020-01-01' }]);
+      add('po3', 'Ciro Sinlic', 'operador');
+      add('pa1', 'Dora Ayudante', 'ag'); add('pa2', 'Eli Ayudante', 'ag');
+      await cargarPersonal();
+      showModal('modalDimensionador'); await espera(300); vaciarPlan();
+      const blk = [...document.querySelectorAll('#poProd .po-b')].find(b => b.dataset.b === 'Bodega 1 CLP');
+      [...blk.querySelectorAll('.chip')].find(ch => ch.textContent === '12 pack').click(); await espera(50);
+      document.getElementById('poSiders').value = 1; document.getElementById('poCargues').value = 3; leerPo(); await espera(50);
+      const res = document.getElementById('poRes').textContent;
+      r.ui = /Total\s*11/.test(res) && /60 paletas ÷ 10 por persona = 6/.test(res) && /Un ayudante atiende 2 contenedores/.test(res) && /Movimientos rack/.test(document.getElementById('poRes').innerHTML) === false;
+      let toast = ''; const st = window.showToast; window.showToast = (mm, tt) => { toast = mm; st(mm, tt); };
+      await proponerPo(); window.showToast = st;
+      const ids = [..._dimPers.keys()];
+      r.propone = ids.includes('po1') && !ids.includes('po2') && !ids.includes('po3') && ids.includes('pa1') && ids.includes('pa2') && /Faltan 2 operadores certificados/.test(toast);
+      // día tipo
+      const pr = window.prompt; window.prompt = () => '12 pack CLP'; await guardarDiaTipo(); window.prompt = pr;
+      r.diaTipo = (getConfig().diasTipo || []).some(d => d.n === '12 pack CLP' && d.o.cargues === 3) && /12 pack CLP/.test(document.getElementById('poTipos').textContent);
+      initPo(); r.vacio = document.getElementById('poRes').textContent === '';
+      [...document.querySelectorAll('#poTipos .chip')].find(ch => ch.textContent === '12 pack CLP').click(); await espera(50);
+      r.carga = +document.getElementById('poCargues').value === 3 && /Total\s*11/.test(document.getElementById('poRes').textContent);
+      // velocidades: solo admin, se guardan en la configuración
+      document.getElementById('pv_hCargue').value = 4; await guardarVelPo();
+      r.vel = getConfig().planOp.hCargue === 4 && calcPlanOp({ cargues: 3 }, velPo(), 8).tot.op === 2;
+      document.getElementById('pv_hCargue').value = 2; await guardarVelPo();
+      // guardar el plan con la operación
+      const n0 = S.turnosProgramados.length; await guardarPlan();
+      const pl = S.turnosProgramados[n0];
+      r.plan = !!pl && pl.operacion && pl.operacion.tot.total === 11 && /12 pack 60 pal\. en Bodega 1 CLP · 1 sider · 3 cargues → 6 de producción, 1 reach, 2 operadores, 2 ayudantes/.test(resumenPo(pl.operacion));
+      return r; });
+    ok(a.mixto && a.msl, 'Plan por operación · CLP 12 pack + sider + cargues = 6 producción, 1 reach, 2 operadores, 2 AG; MSL solo producción');
+    ok(a.cargues === '1+1 1+1 2+1 2+1 3+2', 'Plan por operación · cuadrilla de cargues por horas (' + a.cargues + ')');
+    ok(a.cuello, 'Plan por operación · avisa el cuello de botella del reach y la espera en rampa');
+    ok(a.ui && a.propone, 'Plan por operación · la tabla dice cuántos y por qué; propone solo operadores con licencia vigente');
+    ok(a.diaTipo && a.vacio && a.carga && a.vel, 'Plan por operación · días tipo con un clic y velocidades editables por el administrador');
+    ok(a.plan, 'Plan por operación · el plan guardado lleva la operación y su resumen');
+    ok(po.errors.length === 0, 'Plan por operación sin errores JS (' + po.errors.join(' | ') + ')');
+    await po.ctx.close();
+  }
+
   // T13 · Seguridad: supervisor sin tarifas; bloqueo tras 5 intentos; PIN opcional
   {
     const sg = await newPage(browser);
