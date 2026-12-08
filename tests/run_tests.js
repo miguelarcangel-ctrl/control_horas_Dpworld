@@ -299,6 +299,20 @@ async function newPage(browser, opts = {}) {
     S.lineasTipo = LT; S.lineas = L; setNav('supervisor'); return r; });
   ok(t10.primario && t10.oculto && t10.mas, 'T10 · banner del turno: un solo botón principal (+ Tarea) y el resto en «Más»');
   ok(t10.lineas, 'T10 · Líneas sin tipos: botón «Crear tipo de línea»');
+  // T11 · Tablas legibles: encabezados sin mayúsculas; Personal como tabla con búsqueda
+  const t11 = await page.evaluate(async () => {
+    const r = {}; irTab('ins:personal'); await new Promise(z => setTimeout(z, 150));
+    const tb = document.getElementById('persTabla'); r.tabla = !!tb && ['Nombre', 'Puesto', 'Bodega', 'Estado', 'Hoy', 'Última asistencia'].every(t => [...tb.querySelectorAll('th')].some(th => th.textContent === t));
+    const filas = () => [...tb.querySelectorAll('tr[data-q]')].filter(tr => tr.style.display !== 'none');
+    const n0 = filas().length, uno = filas()[0].querySelector('td b').textContent;
+    const inp = document.getElementById('persBuscar'); inp.value = uno; inp.dispatchEvent(new Event('input'));
+    r.busca = n0 > 1 && filas().length >= 1 && filas().length < n0 && filas().every(tr => tr.dataset.q.includes(normTxt(uno)));
+    inp.value = ''; inp.dispatchEvent(new Event('input')); r.limpia = filas().length === n0;
+    setPersFiltro('todos'); r.filtro = filas().length >= n0; setPersFiltro('activos');
+    r.minus = getComputedStyle(tb.querySelector('th')).textTransform === 'none' && getComputedStyle(document.querySelector('.sec-title')).textTransform === 'uppercase';
+    setNav('supervisor'); return r; });
+  ok(t11.tabla && t11.busca && t11.limpia && t11.filtro, 'T11 · Personal como tabla con búsqueda y filtros (puesto, bodega, estado, hoy, última asistencia)');
+  ok(t11.minus, 'T11 · mayúsculas solo en los títulos: los encabezados de las tablas van en minúscula');
 
   // E2 · Archivo mensual
   const e2 = await page.evaluate(async () => {
