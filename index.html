@@ -1324,7 +1324,9 @@ body.con-sel .toast{bottom:96px}
     <div class="field-row">
       <div class="field"><label>Horas almuerzo</label><input type="number" id="cfgAlmuerzo" min="0" max="4" step="0.5"></div>
       <div class="field"><label>Mult. sobretiempo (x)</label><input type="number" id="cfgMultSobre" min="1" max="3" step="0.25"></div>
+      <div class="field"><label>Mult. sobre el límite legal (x)</label><input type="number" id="cfgMultExceso" min="1" max="3" step="0.05"></div>
     </div>
+    <div class="li-sub" style="margin:-4px 0 6px">Por ley, el sobretiempo que pase de 3 h en el día o de 9 h en la semana se paga con 75 % de recargo (×1.75).</div>
     <hr style="margin:4px 0">
     <div class="sub-ttl">Fines de semana</div>
     <div class="field-row">
@@ -1962,7 +1964,7 @@ async function bkDel(){ localStorage.removeItem(BK_FLAG); localStorage.removeIte
 const hayBk=()=>!!(localStorage.getItem(BK_FLAG)||localStorage.getItem(BK_KEY));
 const RUNTIME_KEYS=['cerrandoId','reabriendoId','editingId','usuarios'];
 
-const DEFAULT_CONFIG={horaInicio:'08:00',horaFin:'17:00',horasAlmuerzo:1,multSobretiempo:1.5,horasSabado:4,multSabado:1.0,horasDomingo:0,multDomingo:2.0,
+const DEFAULT_CONFIG={horaInicio:'08:00',horaFin:'17:00',horasAlmuerzo:1,multSobretiempo:1.5,multExceso:1.75,horasSabado:4,multSabado:1.0,horasDomingo:0,multDomingo:2.0,
   tarifaOperador:50,tarifaAG:36,factorCarga:1.07,alertaLibreMin:15,alertaTareaH:3,alertaParoMin:15,tarifaSupervisor:50,toleranciaMin:5,pedidosClientes:false,pedidoCorte:'15:00',marcajeCliente:false,facturacion:false,itbms:7,creditoDias:30,bodegas:['Bodega 1 CLP','Bodega 2 MSL']};
 let S={
   colaboradores:[],tareasCat:[],clientes:[],
@@ -2026,12 +2028,27 @@ function claseDe(t){
   return tc&&tc.clase==='apoyo'?'apoyo':'productiva';
 }
 const causaDe=t=>t.causa||String(t.tareaId||'').replace(/^_/,'')||'otra';
+/* T16 · Límite legal del sobretiempo (Código de Trabajo de Panamá): hasta 3 h extra al día y 9 a la semana.
+   Lo que pase de ese límite se paga con 75 % de recargo (×1.75, configurable); las primeras horas, con el recargo normal. */
+const LIM_EXTRA_DIA=3, LIM_EXTRA_SEM=9;
+function lunesDe(fecha){ const d=new Date(fecha+'T12:00:00'); d.setDate(d.getDate()-(d.getDay()+6)%7); return fechaLocal(d); }
+// Parte el sobretiempo del día en horas con recargo normal y horas sobre el límite legal
+function partirExtra(extra, prevSemana){ const normal=Math.min(extra,LIM_EXTRA_DIA,Math.max(0,LIM_EXTRA_SEM-(prevSemana||0))); return {normal,exceso:Math.max(0,extra-normal)}; }
+// Sobretiempo de la persona en los turnos anteriores de la misma semana (lunes a domingo)
+function extraSemanaPrev(turno, pid){
+  if(!turno||!turno.fecha) return 0; const lun=lunesDe(turno.fecha);
+  return (S.turnosHistorial||[]).reduce((s,t)=>{
+    if(!t||t===turno||(t.id&&t.id===turno.id)||!t.fecha||t.fecha<lun||t.fecha>turno.fecha) return s;
+    if(t.fecha===turno.fecha&&(t.inicio||0)>=(turno.inicio||0)) return s;
+    if(!(t.equipo||[]).some(c=>c.id===pid)) return s;
+    const p=engTurnoCerrado(t).per[pid]; return s+(p?p.extra:0); },0);
+}
 function calcTurno(turno, hist, activas, now){
   if(!turno) return null;
   const cfg=getConfig(); now=now||Date.now();
   const hp=turno.hpPorPersona!=null?turno.hpPorPersona:horasJornada('completa',turno.fecha);
   const enCurso=!turno.fin, transcurrido=enCurso?Math.max(0,msH(now-(turno.inicio||now))):Infinity;
-  const mST=cfg.multSobretiempo||1.5;
+  const mST=cfg.multSobretiempo||1.5, mEx=cfg.multExceso||1.75;
   const per={}, nuevo=(c,base)=>({c,h:0,prod:0,apoyo:0,noprod:0,causas:{},alm:0,base});
   (turno.equipo||[]).forEach(c=>{per[c.id]=nuevo(c,hp);});
   [...(hist||[]),...(activas||[])].forEach(t=>{
@@ -2040,7 +2057,10 @@ function calcTurno(turno, hist, activas, now){
       if(esAlmuerzo(t)){ p.alm+=d; return; }
       p.h+=d; const k=claseDe(t); p[k==='productiva'?'prod':k]+=d; if(k==='noprod'){ const ca=causaDe(t); p.causas[ca]=(p.causas[ca]||0)+d; } });
   });
-  let extraAut=0,extraSinAut=0,pagado=0,productivo=0,usadas=0,libres=0,extra=0,prodH=0,apoyoH=0,noprodH=0,perdNP=0,baseTot=0,regTot=0; const causas={};
+  // Costo de x horas de sobretiempo: las primeras con el recargo normal; las que pasan del límite legal, ×1.75
+  const partirP=p=>{ p.extraSemPrev=p.extra>0?extraSemanaPrev(turno,p.c.id):0; const x=partirExtra(p.extra,p.extraSemPrev); p.extraNormal=x.normal; p.exceso=x.exceso; };
+  const cExtra=(p,x)=>p.rate*(mST*Math.min(x,p.extraNormal)+mEx*Math.max(0,x-p.extraNormal));
+  let exceso=0,extraAut=0,extraSinAut=0,pagado=0,productivo=0,usadas=0,libres=0,extra=0,prodH=0,apoyoH=0,noprodH=0,perdNP=0,baseTot=0,regTot=0; const causas={};
   Object.values(per).forEach(p=>{
     const co=(S.colaboradores||[]).find(x=>x.id===p.c.id)||p.c;
     p.rate=costoHora(p.c.id,co.cargo||'operador',turno.fecha);
@@ -2049,18 +2069,20 @@ function calcTurno(turno, hist, activas, now){
       // Con marcaje: horas pagadas = de la entrada a la salida sin el almuerzo; lo que pase de la jornada es sobretiempo
       const mh=horasMarcas(p.c.marcas,enCurso?now:null,inicioJornadaTs(turno.fecha)).h; p.pagadasH=mh;
       p.base=Math.min(mh,p.base); p.extra=Math.max(0,mh-hp); p.libre=Math.max(0,mh-p.h);
-      p.pagado=p.rate*p.base+p.rate*mST*p.extra;
-      p.productivo=p.rate*Math.min(trab,p.base)+p.rate*mST*Math.min(p.extra,Math.max(0,trab-p.base));
+      partirP(p);
+      p.pagado=p.rate*p.base+cExtra(p,p.extra);
+      p.productivo=p.rate*Math.min(trab,p.base)+cExtra(p,Math.min(p.extra,Math.max(0,trab-p.base)));
     } else {
       if(enCurso) p.base=Math.min(p.base,Math.max(0,transcurrido-p.alm));
       p.extra=Math.max(0,p.h-p.base); p.libre=Math.max(0,p.base-p.h);
-      p.pagado=p.rate*p.base+p.rate*mST*p.extra;
-      p.productivo=p.rate*Math.min(trab,p.base)+p.rate*mST*Math.min(p.extra,trab);
+      partirP(p);
+      p.pagado=p.rate*p.base+cExtra(p,p.extra);
+      p.productivo=p.rate*Math.min(trab,p.base)+cExtra(p,Math.min(p.extra,trab));
     }
     p.perdidoNP=p.rate*Math.min(p.noprod,Math.max(0,p.base-Math.min(trab,p.base)));
     p.blend=trab>0?p.productivo/trab:p.rate;
     p.extraAut=Math.min(p.extra,horasAutorizadas(turno,p.c.id,now)); p.extraSinAut=Math.max(0,p.extra-p.extraAut);
-    extraAut+=p.extraAut; extraSinAut+=p.extraSinAut;
+    extraAut+=p.extraAut; extraSinAut+=p.extraSinAut; exceso+=p.exceso;
     pagado+=p.pagado; productivo+=p.productivo; usadas+=trab; libres+=p.libre; extra+=p.extra;
     prodH+=p.prod; apoyoH+=p.apoyo; noprodH+=p.noprod; perdNP+=p.perdidoNP; baseTot+=p.base; regTot+=Math.min(p.h,p.base);
     Object.entries(p.causas).forEach(([k,v])=>causas[k]=(causas[k]||0)+v);
@@ -2068,7 +2090,7 @@ function calcTurno(turno, hist, activas, now){
   const disp=turno.horasProd!=null?turno.horasProd:(turno.equipo||[]).length*hp;
   const perdido=Math.max(0,pagado-productivo);
   return {per,hp,pagado,productivo,perdido,perdidoNP:Math.min(perdNP,perdido),perdidoSinReg:Math.max(0,perdido-perdNP),
-    efic:pagado>0?Math.round(productivo/pagado*100):0,usadas,disp,libres,extra,extraAut,extraSinAut,prodH,apoyoH,noprodH,causas,baseH:baseTot,
+    efic:pagado>0?Math.round(productivo/pagado*100):0,usadas,disp,libres,extra,exceso,extraAut,extraSinAut,prodH,apoyoH,noprodH,causas,baseH:baseTot,
     pct:baseTot>0?Math.min(100,regTot/baseTot*100):0,
     costoTarea(t){ if(esAlmuerzo(t)||claseDe(t)==='noprod') return 0; const d=horasTarea(t,now);
       return (t.colaboradores||[]).reduce((s,c)=>s+d*((per[c.id]&&per[c.id].blend)||costoHora(c.id,c.cargo||'operador',turno.fecha)),0); },
@@ -3465,6 +3487,7 @@ const AVISOS_CAT=[
     ['tur_sin_cerrar','Turno abierto después de la hora de salida','30 min después de la salida sin sobretiempo; se repite cada 30 min'],
     ['tur_sobre','Sobretiempo activado o ampliado','Quién, cuántas personas, hasta qué hora y el motivo'],
     ['tur_sobre_fin','Fin de jornada o del sobretiempo','15 min antes, para activar o ampliar el sobretiempo'],
+    ['tur_sobre_lim','Límite legal del sobretiempo','30 min antes de que alguien pase de 3 h extra en el día o de 9 h en la semana (desde ahí se paga ×1.75)'],
     ['tur_reap','Solicitud de reapertura de un turno','Para aprobarla o rechazarla en Reportes → Histórico de turnos'],
     ['per_alta','Personal de contingente registrado','Cuando un supervisor da de alta a alguien nuevo'],
   ]},
@@ -3484,12 +3507,12 @@ const AVISOS_CAT=[
 ];
 const AVISOS_DEF={
   admin:['ent_sup','ent_resp','ent_op','ent_lin','alm_reg','lin_meta','lin_riesgo','lin_paro','lin_cierre','tur_sobre','tur_reap','per_alta','tur_sin_abrir','ped_nuevo','ped_cancel','pf_conf','cli_avz','cot_sol'],
-  supervisor:['ent_sup','ent_op','alm_reg','lin_riesgo','lin_paro','tur_sin_abrir','tur_libre','tur_larga','tur_pend','tur_sobre','tur_sobre_fin','ped_nuevo','ped_cancel'],
+  supervisor:['ent_sup','ent_op','alm_reg','lin_riesgo','lin_paro','tur_sin_abrir','tur_libre','tur_larga','tur_pend','tur_sobre','tur_sobre_fin','tur_sobre_lim','ped_nuevo','ped_cancel'],
   responsable:['ent_resp','ent_lin','alm_reg','tur_sin_abrir','lin_arranca','lin_mitad','lin_meta','lin_riesgo','lin_paro','lin_insumo'],
 };
 // Avisos obligatorios por perfil: los del uso correcto del turno (no se pueden apagar)
 // El uso correcto de la app depende de supervisores y del encargado de la línea: sus avisos de operación no se apagan.
-const OBLIG_TURNO=['tur_sin_abrir','tur_libre','tur_larga','tur_pend','tur_sobre_fin','tur_sin_cerrar','tur_cierre_sin_marca','conv_no','conv_sin'];
+const OBLIG_TURNO=['tur_sin_abrir','tur_libre','tur_larga','tur_pend','tur_sobre_fin','tur_sobre_lim','tur_sin_cerrar','tur_cierre_sin_marca','conv_no','conv_sin'];
 const OBLIG_LINEA=['tur_sin_abrir','lin_paro','lin_insumo','lin_riesgo','lin_sin_registro','lin_sin_cerrar','tur_cierre_sin_marca','conv_no','conv_sin'];
 const AVISOS_OBLIG={
   admin:[...new Set([...OBLIG_TURNO,...OBLIG_LINEA])],
@@ -3580,7 +3603,7 @@ function avisarUnaVez(key, titulo, cuerpo, data, evento){
   if(!_avisosApp.some(a=>a.key===key)){ _avisosApp.push({key,titulo,cuerpo,data}); pintarAvisosApp(); }
   emitirAviso(evento,key,titulo,cuerpo,data);
 }
-const ACCION_AVISO={convocatoria:'Ver convocatoria',cerrar:'Cerrar turno',abrir:'Abrir turno',avisos:'Activar avisos',libre:'Asignar tarea',larga:'Ver tarea',pend:'Poner cantidad',linea:'Ver línea',sobre:'Sobretiempo'};
+const ACCION_AVISO={convocatoria:'Ver convocatoria',cerrar:'Cerrar turno',abrir:'Abrir turno',avisos:'Activar avisos',libre:'Asignar tarea',larga:'Ver tarea',pend:'Poner cantidad',linea:'Ver línea',sobre:'Sobretiempo',limite:'Sobretiempo'};
 // Las personas sin tarea se agrupan en una sola tarjeta; como máximo 3 tarjetas a la vez
 let _avisosVista=[];
 function pintarAvisosApp(){
@@ -3632,7 +3655,7 @@ function manejarAviso(data){
     setNav('lineas'); abrirLinea(data.lid); return;
   } else if(data.accion==='reap'){
     if(currentUser&&currentUser.rol==='admin') abrirSeccion('historico');
-  } else if(data.accion==='sobre'){
+  } else if(data.accion==='sobre'||data.accion==='limite'){
     abrirSobre();
   } else if(data.accion==='pend'){
     const p=pendientes(); if(p.length) abrirCantidad({id:p[0].id}); else showToast('No quedan cantidades pendientes','info');
@@ -3694,6 +3717,17 @@ function claveFinSobre(now){
   const fj=finJornada(); return now>=fj-15*60000&&now<fj+4*H_MS?'jornada|'+S.turno.id+'|'+((S.turno.sobre||[]).length):null;
 }
 // Revisa cada 30 s: personas sin tarea, tareas o pausas largas y cantidades pendientes al final de la jornada
+// T16 · 30 min antes de que alguien llegue al límite legal (3 h extra en el día o 9 en la semana); otra vez si ya lo pasó
+function avisarLimiteSobre(now){
+  const e=calcTurno(S.turno,S.historial,S.tareasActivas,now); if(!e) return; const mEx=getConfig().multExceso||1.75;
+  Object.values(e.per).forEach(p=>{ if(!(p.extra>0)||salioDelTurno(p.c)) return;
+    const sem=p.extraSemPrev+p.extra, nom=(p.c.nombre||'').split(' ')[0];
+    const [tipo,lleva,lim]=LIM_EXTRA_DIA-p.extra<=LIM_EXTRA_SEM-sem?['día',p.extra,LIM_EXTRA_DIA]:['semana',sem,LIM_EXTRA_SEM];   // el límite que llega primero
+    if(lleva<lim-0.5) return; const paso=lleva>=lim;
+    avisarUnaVez('lim|'+S.turno.id+'|'+p.c.id+'|'+(paso?'p':'c'),paso?'Pasó el límite legal de sobretiempo':'Cerca del límite legal de sobretiempo',
+      nom+' lleva '+fmtH(lleva)+' extra '+(tipo==='día'?'hoy':'esta semana')+'. '+(paso?'Desde las ':'Al pasar de ')+lim+' h '+(tipo==='día'?'en el día':'en la semana')+' se paga con 75 % de recargo (×'+mEx+').',
+      {accion:'limite',pid:p.c.id},'tur_sobre_lim'); });
+}
 function revisarAlertas(){
   if(!S.turno||IS_TV||!currentUser) return;
   const cfg=getConfig(), now=Date.now(), LIM_PAUSA={bano:1/3,almuerzo:1.25,permiso:2,espera:0.5,reunion:1};
@@ -3723,6 +3757,7 @@ function revisarAlertas(){
   if(kf){ const act=sobreActivo();
     avisarUnaVez(kf,act?'El sobretiempo termina a las '+horaHM(act.hasta):'La jornada termina a las '+horaHM(finJornada()),
       act?'Amplíalo si hace falta más tiempo.':'Si van a seguir trabajando, activa el sobretiempo.',{accion:'sobre'},'tur_sobre_fin'); }
+  avisarLimiteSobre(now);
   const hoy=new Date(), hNow=hoy.getHours()+hoy.getMinutes()/60, p=pendientes().length;
   if(p&&hNow>=hmToH(cfg.horaFin)-0.25) avisarUnaVez('pend|'+S.turno.id+'|'+p,'Cantidades pendientes',p+' tarea(s) sin cantidad. Complétalas para cerrar el turno.',{accion:'pend'},'tur_pend');
 }
@@ -5411,12 +5446,14 @@ function resumenAsistencia(){
   const por={};
   _asist.marcas.filter(m=>!m.anulado).forEach(m=>{ const o=por[m.persona_id]||(por[m.persona_id]={id:m.persona_id,nombre:m.nombre,dias:{}}); (o.dias[m.fecha]=o.dias[m.fecha]||[]).push(m); });
   return Object.values(por).map(o=>{ const D=Object.entries(o.dias).map(([f,M])=>{ const d=diaAsistencia(M,f), aut=Math.min(d.extra,autorizadoDia(o.id,f)); return {fecha:f,...d,extraAut:aut,extraSin:Math.max(0,d.extra-aut)}; });
-    return {...o,D,horas:D.reduce((a,d)=>a+d.horas,0),extra:D.reduce((a,d)=>a+d.extra,0),extraSin:D.reduce((a,d)=>a+d.extraSin,0),tardes:D.filter(d=>d.tarde).length,cierres:D.filter(d=>d.salidaCierre).length,minTarde:D.reduce((a,d)=>a+d.tarde,0),incompletos:D.filter(d=>!d.sal&&d.fecha!==hoyStr()).length}; })
+    D.sort((a,b)=>a.fecha.localeCompare(b.fecha)); let sem='', acu=0;
+    D.forEach(d=>{ const l=lunesDe(d.fecha); if(l!==sem){ sem=l; acu=0; } d.exLegal=partirExtra(d.extra,acu).exceso; acu+=d.extra; });
+    return {...o,D,horas:D.reduce((a,d)=>a+d.horas,0),extra:D.reduce((a,d)=>a+d.extra,0),exLegal:D.reduce((a,d)=>a+d.exLegal,0),extraSin:D.reduce((a,d)=>a+d.extraSin,0),tardes:D.filter(d=>d.tarde).length,cierres:D.filter(d=>d.salidaCierre).length,minTarde:D.reduce((a,d)=>a+d.tarde,0),incompletos:D.filter(d=>!d.sal&&d.fecha!==hoyStr()).length}; })
     .sort((a,b)=>a.nombre.localeCompare(b.nombre));
 }
 function autorizadoDia(pid, fecha){ const aj=ajusteAsis(pid,fecha); if(aj&&aj.extraAut) return aj.extraAut===true?Infinity:+aj.extraAut||0;
   return [S.turno,...(S.turnosHistorial||[])].filter(t=>t&&t.fecha===fecha).reduce((a,t)=>a+horasAutorizadas(t,pid),0); }
-const totalAsistencia=R=>({horas:R.reduce((a,o)=>a+o.horas,0),extra:R.reduce((a,o)=>a+o.extra,0),extraSin:R.reduce((a,o)=>a+o.extraSin,0),dias:R.reduce((a,o)=>a+o.D.length,0),tardes:R.reduce((a,o)=>a+o.tardes,0),minTarde:R.reduce((a,o)=>a+o.minTarde,0),incompletos:R.reduce((a,o)=>a+o.incompletos,0),cierres:R.reduce((a,o)=>a+(o.cierres||0),0)});
+const totalAsistencia=R=>({horas:R.reduce((a,o)=>a+o.horas,0),exLegal:R.reduce((a,o)=>a+(o.exLegal||0),0),extra:R.reduce((a,o)=>a+o.extra,0),extraSin:R.reduce((a,o)=>a+o.extraSin,0),dias:R.reduce((a,o)=>a+o.D.length,0),tardes:R.reduce((a,o)=>a+o.tardes,0),minTarde:R.reduce((a,o)=>a+o.minTarde,0),incompletos:R.reduce((a,o)=>a+o.incompletos,0),cierres:R.reduce((a,o)=>a+(o.cierres||0),0)});
 // T11 · Personal como tabla con búsqueda: puesto, bodega, estado y última asistencia (de los marcajes de 60 días)
 let _persUlt={desde:null,por:{}}, _persQ='', _persF='activos';
 async function cargarUltAsistencia(){
@@ -5463,10 +5500,10 @@ function buildAsistenciaSection(){
   <div class="field-row"><div class="field"><label>Desde</label><input type="date" value="${_asist.desde}" onchange="cargarAsistencia(this.value,'${_asist.hasta}')"></div><div class="field"><label>Hasta</label><input type="date" value="${_asist.hasta}" onchange="cargarAsistencia('${_asist.desde}',this.value)"></div></div>`;
   const T=totalAsistencia(R);
   h+=R.length?`<div class="stat-row"><div class="stat-card"><div class="stat-label">Horas trabajadas</div><div class="stat-val">${fmtN(T.horas)}</div><div class="stat-sub">según el marcaje · ${R.length} persona(s)</div></div>
-    <div class="stat-card"><div class="stat-label">Horas extra</div><div class="stat-val">${fmtN(T.extra)}</div><div class="stat-sub">${T.extraSin>0.05?'<b style="color:var(--amber)">'+fmtN(T.extraSin)+' sin autorizar</b>':'todas autorizadas'}</div></div>
+    <div class="stat-card"><div class="stat-label">Horas extra</div><div class="stat-val">${fmtN(T.extra)}</div><div class="stat-sub">${T.extraSin>0.05?'<b style="color:var(--amber)">'+fmtN(T.extraSin)+' sin autorizar</b>':'todas autorizadas'}${T.exLegal>0.05?' · <b style="color:var(--red)">'+fmtN(T.exLegal)+' sobre el límite legal</b>':''}</div></div>
     <div class="stat-card"><div class="stat-label">Días-persona</div><div class="stat-val">${T.dias}</div><div class="stat-sub">${T.tardes} tardanza(s)${T.incompletos?' · <b style="color:var(--amber)">'+T.incompletos+' sin salida</b>':''}</div></div></div>
-  <div class="rt-scroll"><table class="rt-table rt-asis"><tr><th>Persona</th><th>Días</th><th>Horas</th><th>Extra</th><th>Tardanzas</th><th>Sin salida</th><th>Salida por cierre</th><th></th></tr>`+R.map(o=>`<tr><td>${esc(o.nombre)}</td><td>${o.D.length}</td><td><b>${fmtN(o.horas)}</b></td><td>${o.extra>0.05?fmtN(o.extra)+(o.extraSin>0.05?' <small style="color:var(--amber);font-weight:700">('+fmtN(o.extraSin)+' sin aut.)</small>':''):'—'}</td><td>${o.tardes?o.tardes+' ('+o.minTarde+' min)':'—'}</td><td>${o.incompletos?'<b style="color:var(--amber)">'+o.incompletos+'</b>':'—'}</td><td>${o.cierres?'<b style="color:var(--amber)">'+o.cierres+'</b>':'—'}</td><td><button class="btn btn-ghost btn-sm" onclick="verAsistencia('${o.id}')">Detalle</button></td></tr>`).join('')+`<tr class="rt-total"><td><b>Total</b></td><td><b>${T.dias}</b></td><td><b>${fmtN(T.horas)}</b></td><td><b>${T.extra>0.05?fmtN(T.extra):'—'}</b>${T.extraSin>0.05?' <small style="color:var(--amber);font-weight:700">('+fmtN(T.extraSin)+' sin aut.)</small>':''}</td><td><b>${T.tardes||'—'}</b></td><td><b>${T.incompletos||'—'}</b></td><td><b>${T.cierres||'—'}</b></td><td></td></tr></table></div>
-    <div class="li-sub">Horas = suma de lo marcado: de la entrada (o de la hora de inicio, ${getConfig().horaInicio}, si marcó antes) a la salida, sin el tiempo entre salida y regreso de almuerzo (un día sin salida cuenta solo los tramos cerrados; hoy cuenta hasta ahora). Extra = por encima de la jornada del día (${getConfig().horaInicio}–${getConfig().horaFin}); «sin autorizar» = extra fuera de un sobretiempo activado en el turno. Tardanza = entrada después de las ${getConfig().horaInicio} + ${getConfig().toleranciaMin||5} min.</div>`
+  <div class="rt-scroll"><table class="rt-table rt-asis"><tr><th>Persona</th><th>Días</th><th>Horas</th><th>Extra</th><th>Tardanzas</th><th>Sin salida</th><th>Salida por cierre</th><th></th></tr>`+R.map(o=>`<tr><td>${esc(o.nombre)}</td><td>${o.D.length}</td><td><b>${fmtN(o.horas)}</b></td><td>${o.extra>0.05?fmtN(o.extra)+(o.extraSin>0.05?' <small style="color:var(--amber);font-weight:700">('+fmtN(o.extraSin)+' sin aut.)</small>':'')+(o.exLegal>0.05?' <small style="color:var(--red);font-weight:700">('+fmtN(o.exLegal)+' sobre el límite)</small>':''):'—'}</td><td>${o.tardes?o.tardes+' ('+o.minTarde+' min)':'—'}</td><td>${o.incompletos?'<b style="color:var(--amber)">'+o.incompletos+'</b>':'—'}</td><td>${o.cierres?'<b style="color:var(--amber)">'+o.cierres+'</b>':'—'}</td><td><button class="btn btn-ghost btn-sm" onclick="verAsistencia('${o.id}')">Detalle</button></td></tr>`).join('')+`<tr class="rt-total"><td><b>Total</b></td><td><b>${T.dias}</b></td><td><b>${fmtN(T.horas)}</b></td><td><b>${T.extra>0.05?fmtN(T.extra):'—'}</b>${T.extraSin>0.05?' <small style="color:var(--amber);font-weight:700">('+fmtN(T.extraSin)+' sin aut.)</small>':''}</td><td><b>${T.tardes||'—'}</b></td><td><b>${T.incompletos||'—'}</b></td><td><b>${T.cierres||'—'}</b></td><td></td></tr></table></div>
+    <div class="li-sub">Horas = suma de lo marcado: de la entrada (o de la hora de inicio, ${getConfig().horaInicio}, si marcó antes) a la salida, sin el tiempo entre salida y regreso de almuerzo (un día sin salida cuenta solo los tramos cerrados; hoy cuenta hasta ahora). Extra = por encima de la jornada del día (${getConfig().horaInicio}–${getConfig().horaFin}); «sin autorizar» = extra fuera de un sobretiempo activado en el turno; «sobre el límite» = lo que pasa de 3 h en el día o de 9 h en la semana (lunes a domingo, dentro del período), que por ley se paga con 75 % de recargo. Tardanza = entrada después de las ${getConfig().horaInicio} + ${getConfig().toleranciaMin||5} min.</div>`
     :'<div class="empty-text">Sin marcajes en el período.</div>';
   return h+`</div></div>`;
 }
@@ -5585,11 +5622,11 @@ async function guardarCorreccion(){
 function tablasAsistencia(){
   const R=resumenAsistencia(), r2=n=>Math.round((n||0)*100)/100, hh=m=>m?horaHM(msTs(m.ts)):'';
   const conC=marcajeClienteOn(), cC=(a,v)=>{ if(conC) a.splice(4,0,v); return a; }, cR=(a,v)=>{ if(conC) a.splice(6,0,v); return a; };
-  const dia=[cC(['Fecha','Persona','Posición','Bodega','Entrada','Salida a almuerzo','Regreso de almuerzo','Salida','Horas trabajadas','Jornada (h)','Horas extra','Extra autorizado','Extra sin autorizar','Tardanza (min)','Observaciones'],'Cliente')];
-  R.forEach(o=>o.D.sort((a,b)=>a.fecha.localeCompare(b.fecha)).forEach(d=>dia.push(cC([d.fecha,o.nombre,PUESTOS[d.puesto]||'',d.bodega||'',hh(d.ent),hh(d.salAlm),hh(d.regAlm),hh(d.sal),r2(d.horas),d.jornada,r2(d.extra),r2(d.extraAut),r2(d.extraSin),d.tarde||'',[!d.sal&&d.fecha!==hoyStr()?'Sin salida (no suma extra)':'',d.salidaCierre?(d.sal.motivo||'Salida por cierre sin marcaje'):'',d.descanso?'Día de descanso (recargo del día)':'',d.corregido&&!d.salidaCierre?'Con corrección':'',d.ajuste?'Ajuste del administrador'+(d.ajuste.motivo?': '+d.ajuste.motivo:''):''].filter(Boolean).join(' · ')],d.cliente||''))));
-  const res=[['Persona','Días trabajados','Horas trabajadas','Horas extra','Extra sin autorizar','Tardanzas','Minutos de tardanza','Días sin salida','Salidas por cierre sin marcaje']];
-  R.forEach(o=>res.push([o.nombre,o.D.length,r2(o.horas),r2(o.extra),r2(o.extraSin),o.tardes,o.minTarde,o.incompletos,o.cierres||0]));
-  const T=totalAsistencia(R); res.push(['TOTAL',T.dias,r2(T.horas),r2(T.extra),r2(T.extraSin),T.tardes,T.minTarde,T.incompletos,T.cierres]);
+  const dia=[cC(['Fecha','Persona','Posición','Bodega','Entrada','Salida a almuerzo','Regreso de almuerzo','Salida','Horas trabajadas','Jornada (h)','Horas extra','Extra autorizado','Extra sin autorizar','Extra sobre el límite legal','Tardanza (min)','Observaciones'],'Cliente')];
+  R.forEach(o=>o.D.sort((a,b)=>a.fecha.localeCompare(b.fecha)).forEach(d=>dia.push(cC([d.fecha,o.nombre,PUESTOS[d.puesto]||'',d.bodega||'',hh(d.ent),hh(d.salAlm),hh(d.regAlm),hh(d.sal),r2(d.horas),d.jornada,r2(d.extra),r2(d.extraAut),r2(d.extraSin),r2(d.exLegal),d.tarde||'',[!d.sal&&d.fecha!==hoyStr()?'Sin salida (no suma extra)':'',d.salidaCierre?(d.sal.motivo||'Salida por cierre sin marcaje'):'',d.descanso?'Día de descanso (recargo del día)':'',d.corregido&&!d.salidaCierre?'Con corrección':'',d.ajuste?'Ajuste del administrador'+(d.ajuste.motivo?': '+d.ajuste.motivo:''):''].filter(Boolean).join(' · ')],d.cliente||''))));
+  const res=[['Persona','Días trabajados','Horas trabajadas','Horas extra','Extra sin autorizar','Extra sobre el límite legal','Tardanzas','Minutos de tardanza','Días sin salida','Salidas por cierre sin marcaje']];
+  R.forEach(o=>res.push([o.nombre,o.D.length,r2(o.horas),r2(o.extra),r2(o.extraSin),r2(o.exLegal),o.tardes,o.minTarde,o.incompletos,o.cierres||0]));
+  const T=totalAsistencia(R); res.push(['TOTAL',T.dias,r2(T.horas),r2(T.extra),r2(T.extraSin),r2(T.exLegal),T.tardes,T.minTarde,T.incompletos,T.cierres]);
   const raw=[cR(['Fecha','Persona','Marcaje','Hora','Posición','Bodega','Registrado por','Anulado','Motivo de corrección','Corregido por','Corregido el'],'Cliente')];
   _asist.marcas.forEach(m=>raw.push(cR([m.fecha,m.nombre,TIPOS_MARCA[m.tipo],new Date(msTs(m.ts)).toLocaleString('es-PA'),PUESTOS[m.puesto]||'',m.bodega||'',m.por||'',m.anulado?'Sí':'',m.motivo||'',m.corregido_por||'',m.corregido_en?new Date(m.corregido_en).toLocaleString('es-PA'):''],m.cliente||'')));
   return {res,dia,raw};
@@ -7860,7 +7897,7 @@ async function eliminarCargo(id){
 }
 
 // ═══ CONFIG ═══
-const CFG_FIELDS=[['cfgHoraInicio','horaInicio','t'],['cfgHoraFin','horaFin','t'],['cfgAlmuerzo','horasAlmuerzo'],['cfgMultSobre','multSobretiempo'],
+const CFG_FIELDS=[['cfgHoraInicio','horaInicio','t'],['cfgHoraFin','horaFin','t'],['cfgAlmuerzo','horasAlmuerzo'],['cfgMultSobre','multSobretiempo'],['cfgMultExceso','multExceso'],
   ['cfgHorasSab','horasSabado'],['cfgMultSab','multSabado'],['cfgHorasDom','horasDomingo'],['cfgMultDom','multDomingo'],
   ['cfgFactor','factorCarga'],['cfgAlLibre','alertaLibreMin'],['cfgAlTarea','alertaTareaH'],['cfgAlParo','alertaParoMin'],['cfgTolera','toleranciaMin'],['cfgPedCorte','pedidoCorte','t']];
 function openConfig(){
