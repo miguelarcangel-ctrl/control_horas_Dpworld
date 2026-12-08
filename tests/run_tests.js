@@ -2336,6 +2336,67 @@ async function newPage(browser, opts = {}) {
     await so.ctx.close();
   }
 
+  // T17 · Certificaciones con vencimiento (bloquean la asignación) y ficha de desempeño
+  {
+    const ce = await newPage(browser);
+    await ce.page.goto(BASE); await ce.page.waitForTimeout(400);
+    await ce.page.fill('#loginUser', 'admin'); await ce.page.fill('#loginPass', 'secreto1'); await ce.page.click('#loginBtn'); await ce.page.waitForTimeout(1500);
+    const a = await ce.page.evaluate(async () => {
+      const r = {}, SRV = window.__SRV, k = 'ctrl_horas_test', espera = ms => new Promise(x => setTimeout(x, ms));
+      const [c1, c2] = S.turno.equipo.filter(c => c.cargo !== 'supervisor');
+      [c1, c2].forEach((c, i) => { if (!SRV.personal.some(x => x.key === k && x.id === c.id)) SRV.personal.push({ key: k, id: c.id, nombre: c.nombre, cedula: '8-100-' + (200 + i), puesto_def: 'operador', activo: true }); });
+      await cargarPersonal();
+      // la tarea pide licencia de montacargas (catálogo)
+      openModalTareaCat('t1'); await espera(150);
+      r.selCert = [...document.querySelectorAll('#tcCert option')].length === Object.keys(CERT_TIPOS).length + 1;
+      document.getElementById('tcCert').value = 'licencia_montacargas'; await guardarTareaCat();
+      const t1 = S.tareasCat.find(t => t.id === 't1'); irTab('ins:tareas'); await espera(200); r.cat = t1.certReq === 'licencia_montacargas' && /Requiere Licencia de montacargas/.test(document.body.innerHTML);
+      // ficha de la persona: c1 con licencia vencida, c2 sin licencia
+      openModalPersona(c1.id); await espera(100);
+      r.campo = !document.getElementById('peCertsField').classList.contains('hidden') && document.querySelectorAll('#peCerts .pe-cert').length === Object.keys(CERT_TIPOS).length;
+      const chk = document.querySelector('#peCerts input[data-c="licencia_montacargas"]'); chk.checked = true; chk.dispatchEvent(new Event('change'));
+      document.querySelector('#peCerts input[data-v="licencia_montacargas"]').value = fechaMenos(hoyStr(), 3);
+      await guardarPersona(); await espera(100);
+      r.guardada = (SRV.personal.find(x => x.id === c1.id).certs || []).some(x => x.c === 'licencia_montacargas' && x.v === fechaMenos(hoyStr(), 3)) && estadoCert(c1.id, 'licencia_montacargas').e === 'vencida';
+      // bloqueo con motivo visible
+      for (const id of [c1.id, c2.id]) await liberar([id]);
+      const n0 = S.tareasActivas.length; let toast = '';
+      const st = window.showToast; window.showToast = (m, t) => { toast = m; st(m, t); };
+      await asignarTarea([c1.id, c2.id], 't1', S.clientes[0].id, 0);
+      r.bloqueo = S.tareasActivas.length === n0 && /requiere Licencia de montacargas/.test(toast) && toast.includes(c1.nombre + ' (vencida el') && toast.includes(c2.nombre + ' (sin la certificación)');
+      _sel = new Set([c1.id]); _asig.cli = S.clientes[0].id; renderAsigTareas();
+      const b = [...document.querySelectorAll('#asigTareas .asig-btn.bloq')].find(x => x.textContent.includes(t1.nombre));
+      r.lista = !!b && /Requiere Licencia de montacargas: .*vencida/.test(b.textContent); _sel = new Set();
+      // vigente: sí se asigna (por vencer = aviso, no bloqueo)
+      await rpc('ch_personal_certs', { p_token: SESSION.token, p_key: k, p_id: c1.id, p_certs: [{ c: 'licencia_montacargas', v: fechaMenos(hoyStr(), -10) }] }); await cargarPersonal();
+      await asignarTarea([c1.id], 't1', S.clientes[0].id, 0);
+      r.vigente = S.tareasActivas.length === n0 + 1 && estadoCert(c1.id, 'licencia_montacargas').e === 'vence';
+      window.showToast = st;
+      // tabla del personal: etiqueta y filtro de por vencer
+      irTab('ins:personal'); await espera(200);
+      r.tabla = /Licencia de montacargas · vence/.test(document.getElementById('persTabla').textContent) && [...document.querySelectorAll('#persFiltros .chip')].some(x => /Certificación por vencer \(1\)/.test(x.textContent));
+      // ficha de desempeño
+      verFicha(c1.id); await espera(100);
+      const fb = document.getElementById('fiBody').textContent;
+      r.ficha = !document.getElementById('modalFicha').classList.contains('hidden') && ['Esta semana', 'Este mes', '% productivo', 'Rendimiento', 'Horas extra', 'Certificaciones'].every(x => fb.includes(x)) && fb.includes(t1.nombre) && !/\$/.test(fb);
+      const f = fichaPersona(c1.id, '2000-01-01', hoyStr()); r.calc = f.turnos >= 1 && f.pag > 0;
+      hideModal('modalFicha');
+      // el supervisor no cambia certificaciones; ve la lista
+      const sup = SRV.users.find(u => u.rol === 'supervisor'); const tok = 'tsup17'; SRV.sessions[tok] = sup.id;
+      let e = ''; try { await rpc('ch_personal_certs', { p_token: tok, p_key: k, p_id: c2.id, p_certs: [{ c: 'curso_seguridad', v: null }] }); } catch (x) { e = x.message; }
+      r.permiso = /PERMISO/.test(e);
+      return r; });
+    ok(a.selCert && a.cat, 'T17 · catálogo: la tarea puede pedir una certificación');
+    ok(a.campo && a.guardada, 'T17 · la ficha de la persona guarda sus certificaciones con vencimiento (en ch_personal)');
+    ok(a.bloqueo && a.lista, 'T17 · no se asigna con certificación vencida o faltante; el motivo se ve al asignar');
+    ok(a.vigente && a.tabla, 'T17 · vigente se asigna; por vencer se marca en Personal con su filtro');
+    ok(a.ficha && a.calc, 'T17 · ficha de desempeño (semana y mes) sin costos');
+    ok(a.permiso, 'T17 · solo el administrador cambia certificaciones');
+    await ce.page.screenshot({ path: SHOTS + '/t17_personal.png' });
+    ok(ce.errors.length === 0, 'T17 sin errores JS (' + ce.errors.join(' | ') + ')');
+    await ce.ctx.close();
+  }
+
   // T13 · Seguridad: supervisor sin tarifas; bloqueo tras 5 intentos; PIN opcional
   {
     const sg = await newPage(browser);

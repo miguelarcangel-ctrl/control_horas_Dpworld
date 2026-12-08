@@ -905,6 +905,13 @@ body.con-sel .toast{bottom:96px}
   .main{max-width:1520px}
 }
 @media print{body{background:#fff;color:#000}}
+/* T17 · certificaciones y ficha */
+.cert-fila{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}.cert-b{font-size:.62rem;text-transform:none;letter-spacing:0}
+.pe-certs{display:flex;flex-direction:column;gap:6px}.pe-cert{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.pe-cert label{display:flex;gap:6px;align-items:center;font-size:.85rem;text-transform:none;letter-spacing:0;color:var(--t1);margin:0}.pe-cert input[type=date]{max-width:160px}
+.asig-btn.bloq{opacity:.75;border-style:dashed}.asig-btn.bloq small{color:var(--red-t,var(--red));font-weight:700}
+.ficha-tbl td.n,.ficha-tbl th.n{text-align:right}.ficha-tarea{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--border);font-size:.88rem}
+.lnk-ficha{background:none;border:0;padding:0;color:var(--accent);font:inherit;font-weight:600;cursor:pointer;text-align:left}
 </style>
 </head>
 <body>
@@ -1574,6 +1581,7 @@ body.con-sel .toast{bottom:96px}
       </div>
     </div>
     <div class="field" id="tcCliField"><label>Estándar por cliente (opcional)</label><div class="li-sub" style="margin-bottom:6px">Déjalo vacío para usar el general. Si un cliente rinde distinto, pon aquí su estándar: se usa al asignar la tarea a ese cliente.</div><div id="tcProdCli" class="tc-cli"></div></div>
+    <div class="field"><label>Certificación requerida</label><select id="tcCert"></select><div class="li-sub">Si la pide, no se puede asignar a quien no la tenga o la tenga vencida.</div></div>
     <div class="field"><label>Tipo de tiempo</label><select id="tcClase"><option value="productiva">Productiva (operación para el cliente)</option><option value="apoyo">Apoyo (supervisión, limpieza, capacitación, inventario interno)</option></select></div>
     <div class="field" id="tcExcelField"><label>Nombre en el Excel de ventas, por cliente</label><div id="tcExcel" style="display:flex;flex-direction:column;gap:6px"></div></div>
     <div class="field" id="tcEficField"><label>% Eficiencia para dimensionador</label><input type="number" id="tcEfic" placeholder="Ej. 85" min="1" max="100"></div>
@@ -1637,10 +1645,17 @@ body.con-sel .toast{bottom:96px}
       <div class="field"><label>Costo propio por día ($, opcional)</label><input type="number" id="peCostoDia" min="0" step="0.01" placeholder="Vacío: el costo del servicio"></div>
       <div class="li-sub" id="peCedVisible"></div>
     </div>
+    <div class="field hidden" id="peCertsField"><label>Certificaciones</label><div class="li-sub" style="margin-bottom:6px">Marca las que tiene y su fecha de vencimiento (vacía si no vence).</div><div id="peCerts" class="pe-certs"></div></div>
     <div class="info-box hidden" id="peContInfo">Queda guardada en el personal como <b>contingente</b>, con tu nombre. Desde ya puede marcar en la tablet con su cédula. El administrador la revisa después.</div>
     <label class="li-sub" id="peActivoRow" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="peActivo" checked> Activo (aparece en el marcaje)</label>
     <div class="err-box hidden" id="peErr"></div>
     <button class="btn btn-green btn-full" onclick="guardarPersona()">Guardar</button>
+  </div>
+</div>
+<div class="overlay hidden" id="modalFicha">
+  <div class="modal">
+    <div class="modal-hdr"><span class="modal-title" id="fiTitulo">Ficha</span><span class="modal-close" onclick="hideModal('modalFicha')">×</span></div>
+    <div id="fiBody"></div>
   </div>
 </div>
 <div class="overlay hidden" id="modalAsist">
@@ -2781,6 +2796,27 @@ const RG_TIEMPO={menos1:'Menos de 1 año','1a3':'Entre 1 y 3 años',mas3:'Más d
 const RG_PREVIO={dpworld:'DP World',door:'Door Logistic'};
 const RG_EQUIPOS={pallet_jack:'Pallet jack',montacargas:'Montacargas',reach:'Reach'};
 const RG_CERTS={licencia_montacargas:'Licencia de montacargas',curso_seguridad:'Curso de seguridad'};
+// T17 · Certificaciones con vencimiento (viven en ch_personal, fuera del JSON de la app)
+const CERT_TIPOS={...RG_CERTS,trabajo_altura:'Trabajo en altura',mercancia_peligrosa:'Manejo de mercancía peligrosa',primeros_auxilios:'Primeros auxilios'};
+const nombreCert=c=>CERT_TIPOS[c]||c;
+const certsDe=pid=>(((typeof _personal!=='undefined'&&_personal)||[]).find(x=>x.id===pid)||{}).certs||[];
+// Estado de una certificación en una fecha: ok · vence (30 días o menos) · vencida · falta
+function estadoCert(pid,c,fecha){ fecha=fecha||hoyStr(); const x=certsDe(pid).find(y=>y.c===c); if(!x) return {e:'falta'}; if(!x.v) return {e:'ok'};
+  if(x.v<fecha) return {e:'vencida',v:x.v}; return {e:fechaMenos(x.v,30)<=fecha?'vence':'ok',v:x.v}; }
+const fechaCert=v=>new Date(v+'T12:00:00').toLocaleDateString('es-PA',{day:'numeric',month:'short',year:'numeric'}).replace('.','');
+// Quiénes no pueden hacer la tarea: les falta la certificación que pide o la tienen vencida (sin la lista del personal no se puede verificar)
+function faltaCertTarea(pids,tc){
+  if(!tc||!tc.certReq||!(_personal||[]).length) return [];
+  return pids.map(id=>{ const st=estadoCert(id,tc.certReq); if(st.e==='ok'||st.e==='vence') return null;
+    const c=((S.turno&&S.turno.equipo)||[]).find(x=>x.id===id)||_personal.find(x=>x.id===id)||{nombre:id};
+    return {id,nombre:c.nombre,motivo:st.e==='vencida'?'vencida el '+fechaCert(st.v):'sin la certificación'}; }).filter(Boolean);
+}
+const msgFaltaCert=(tc,F)=>'«'+tc.nombre+'» requiere '+nombreCert(tc.certReq)+'. No se puede asignar a '+F.map(f=>f.nombre+' ('+f.motivo+')').join(', ')+'.';
+// Certificaciones de una persona como etiquetas (vencida en rojo, por vencer en ámbar)
+function htmlCerts(pid){
+  return certsDe(pid).map(x=>{ const st=estadoCert(pid,x.c), cls=st.e==='vencida'?'br':st.e==='vence'?'ba':'bg';
+    return `<span class="badge ${cls} cert-b">${esc(nombreCert(x.c))}${x.v?' · '+(st.e==='vencida'?'venció ':'vence ')+fechaCert(x.v):''}</span>`; }).join('');
+}
 const RG_DIAS={lun:'Lun',mar:'Mar',mie:'Mié',jue:'Jue',vie:'Vie',sab:'Sáb',dom:'Dom'};
 const RG_ERR={PAGO:'Revisa los datos de pago: banco, tipo de cuenta y número de cuenta.',CERRADO:'Para mañana ya no se puede marcar: cerró a las 2:00 p. m. Habla con el supervisor.',FECHA:'Ese día no se puede marcar.',CEDULA:'Revisa tu cédula.',DATOS:'Faltan datos: nombre y un teléfono válido.',CONSENTIMIENTO:'Para enviar tu registro debes marcar la autorización.',
   LIMITE:'Hay muchos registros en este momento. Intenta de nuevo en una hora.',YA_REVISADO:'Tu registro ya fue revisado por un supervisor.'};
@@ -3612,7 +3648,7 @@ function pintarAvisosApp(){
   _avisosVista=[];
   if(libres.length===1) _avisosVista.push({...libres[0],keys:[libres[0].key]});
   else if(libres.length>1) _avisosVista.push({titulo:libres.length+' personas sin tarea',
-    cuerpo:libres.map(a=>(S.turno.equipo.find(c=>c.id===a.data.pid)||{nombre:''}).nombre.split(' ')[0]).join(', '),
+    cuerpo:libres.map(a=>(((S.turno&&S.turno.equipo)||[]).find(c=>c.id===a.data.pid)||{nombre:''}).nombre.split(' ')[0]).join(', '),
     data:{accion:'libre',pids:libres.map(a=>a.data.pid)},keys:libres.map(a=>a.key)});
   otros.forEach(a=>_avisosVista.push({...a,keys:[a.key]}));
   // En celular las tarjetas van dentro de la página, arriba de la vista: empujan el contenido en lugar de taparlo
@@ -5406,8 +5442,12 @@ function openModalPersona(id, desdeColab){
   if(fac){ document.getElementById('peServicio').innerHTML='<option value="">Según la posición del día</option>'+servicios().map(s=>`<option value="${esc(s.id)}">${esc(s.nombre)}</option>`).join('');
     document.getElementById('peServicio').value=fi.servicioId||''; document.getElementById('peCostoDia').value=fi.costoDia||'';
     document.getElementById('peCedVisible').textContent=fi.cedula?'Cédula en la planilla: '+fi.cedula+'. Si escribes otra arriba, se actualiza.':'La cédula que escribas arriba también queda visible en la planilla (solo el administrador la ve).'; }
+  const adm=!!(currentUser&&currentUser.rol==='admin'); document.getElementById('peCertsField').classList.toggle('hidden',!adm);
+  if(adm){ const C=(p&&p.certs)||[]; document.getElementById('peCerts').innerHTML=Object.entries(CERT_TIPOS).map(([k,v])=>{ const x=C.find(y=>y.c===k);
+    return `<div class="pe-cert"><label><input type="checkbox" data-c="${k}"${x?' checked':''} onchange="this.closest('.pe-cert').querySelector('input[type=date]').disabled=!this.checked"> ${esc(v)}</label><input type="date" data-v="${k}" value="${x&&x.v||''}"${x?'':' disabled'} aria-label="Vence"></div>`; }).join(''); }
   pintarPePuestos(); showModal('modalPersona');
 }
+function leerPeCerts(){ return [...document.querySelectorAll('#peCerts input[type=checkbox]:checked')].map(i=>({c:i.dataset.c,v:document.querySelector('#peCerts input[data-v="'+i.dataset.c+'"]').value||null})); }
 // El supervisor da de alta personal que llega de contingente y no está registrado (solo personas nuevas)
 async function altaContingente(){ await cargarPersonal(); openModalPersona(null); }
 function pintarPePuestos(){ document.getElementById('pePuestos').innerHTML=Object.entries(PUESTOS).map(([k,v])=>`<div class="chip${_pePuesto===k?' selected':''}" onclick="_pePuesto='${k}';pintarPePuestos()">${v}</div>`).join(''); }
@@ -5419,6 +5459,8 @@ async function guardarPersona(){
   try{
     const nid=await rpc('ch_personal_upsert',{p_token:SESSION.token,p_key:STATE_KEY,p_id:_peEdit,p_nombre:nombre,p_cedula:ced,p_puesto:_pePuesto,p_activo:document.getElementById('peActivo').checked});
     const pid=_peEdit||nid;
+    if(currentUser&&currentUser.rol==='admin'&&pid){ const nuevos=leerPeCerts(), antes=(existe&&existe.certs)||[];
+      if(JSON.stringify(nuevos)!==JSON.stringify(antes.map(x=>({c:x.c,v:x.v||null})))) await rpc('ch_personal_certs',{p_token:SESSION.token,p_key:STATE_KEY,p_id:pid,p_certs:nuevos}); }
     if(facturacionOn()&&pid){ const fi=Object.assign({},S.fichas[pid]||{}); if(ced) fi.cedula=ced;
       if(currentUser&&currentUser.rol==='admin'){ fi.servicioId=document.getElementById('peServicio').value||''; fi.costoDia=+document.getElementById('peCostoDia').value||0; }
       S.fichas[pid]=fi; await save(); }
@@ -5473,22 +5515,22 @@ function buildPersonalSection(){
   if(sinCed.length) h+=`<div class="warn-box">${sinCed.length} colaborador(es) del maestro sin cédula: no podrán marcar hasta registrarla.</div>`;
   const filas=[..._personal.map(p=>({...p,deMaestro:S.colaboradores.some(c=>c.id===p.id)})),...sinCed.filter(c=>!_personal.some(p=>p.id===c.id)).map(c=>({id:c.id,nombre:c.nombre,puesto_def:c.cargo==='ag'?'ag':'operador',activo:true,tiene_cedula:false,deMaestro:true}))].sort((a,b)=>a.nombre.localeCompare(b.nombre));
   if(!filas.length) return h+'<div class="empty-text">Sin personal registrado.</div></div></div>';
-  const cnt=f=>filas.filter(p=>f==='todos'||(f==='activos'&&p.activo!==false)||(f==='inactivos'&&p.activo===false)||(f==='sincedula'&&!p.tiene_cedula)).length;
+  const cnt=f=>filas.filter(p=>f==='todos'||(f==='activos'&&p.activo!==false)||(f==='inactivos'&&p.activo===false)||(f==='sincedula'&&!p.tiene_cedula)||(f==='certs'&&(p.certs||[]).some(x=>['vencida','vence'].includes(estadoCert(p.id,x.c).e)))).length;
   h+=`<div class="pers-bar"><input type="search" id="persBuscar" placeholder="Buscar por nombre, puesto o bodega" value="${esc(_persQ)}" oninput="_persQ=this.value;filtrarPersonal()">
-    <div class="chip-wrap" id="persFiltros">${[['activos','Activos'],['sincedula','Sin cédula'],['inactivos','Inactivos'],['todos','Todos']].map(([f,t])=>`<div class="chip${_persF===f?' selected':''}" data-f="${f}" onclick="setPersFiltro('${f}')">${t} (${cnt(f)})</div>`).join('')}</div>
+    <div class="chip-wrap" id="persFiltros">${[['activos','Activos'],['sincedula','Sin cédula'],['certs','Certificación por vencer'],['inactivos','Inactivos'],['todos','Todos']].map(([f,t])=>`<div class="chip${_persF===f?' selected':''}" data-f="${f}" onclick="setPersFiltro('${f}')">${t} (${cnt(f)})</div>`).join('')}</div>
     <span class="li-sub" id="persCuenta"></span></div>`;
   const hoy=hoyStr(), ayer=fechaMenos(hoy,1);
   h+=`<div class="rt-scroll"><table class="rt-table pers-tabla" id="persTabla"><tr><th>Nombre</th><th class="pc-col">Puesto</th><th class="pc-col">Bodega</th><th class="pc-col">Estado</th><th>Hoy</th><th>Última asistencia</th><th></th></tr>`+filas.map(p=>{
     const e=estadoMarca(p.id), u=_persUlt.por[p.id]||(e.entrada||null), bod=(u&&u.bodega)||'';
     const hoyTx=e.estado==='presente'?`<b style="color:var(--green)">Trabajando</b> <span class="muted">desde ${horaHM(msTs((e.entrada||e.ultima).ts))}</span>`:e.estado==='almuerzo'?'<b style="color:var(--amber)">En almuerzo</b>':e.estado==='salio'?`Salió ${horaHM(msTs(e.ultima.ts))}`:'<span class="muted">—</span>';
     const ult=u?(u.fecha===hoy?'Hoy':u.fecha===ayer?'Ayer':new Date(u.fecha+'T12:00:00').toLocaleDateString('es-PA',{weekday:'short',day:'numeric',month:'short'}).replace('.','')):(_persUlt.desde?'<span class="muted">Más de 60 días</span>':'…');
-    const f=[p.activo===false?'inactivos':'activos',!p.tiene_cedula?'sincedula':''].join(' ');
-    return `<tr data-q="${esc(normTxt([p.nombre,PUESTOS[p.puesto_def]||'',bod].join(' ')))}" data-f="${f}"><td><b>${esc(p.nombre)}</b>${p.contingente?` <span class="badge ba">Contingente</span>${p.creado_por?`<div class="li-sub">alta por ${esc(p.creado_por)}</div>`:''}`:''}<div class="li-sub pers-movil">${esc([PUESTOS[p.puesto_def]||'',bod].filter(Boolean).join(' · '))}${p.activo===false?' · Inactivo':''}${p.tiene_cedula?'':' · <b style="color:var(--amber)">Sin cédula</b>'}</div></td>
+    const f=[p.activo===false?'inactivos':'activos',!p.tiene_cedula?'sincedula':'',(p.certs||[]).some(x=>['vencida','vence'].includes(estadoCert(p.id,x.c).e))?'certs':''].join(' ');
+    return `<tr data-q="${esc(normTxt([p.nombre,PUESTOS[p.puesto_def]||'',bod].join(' ')))}" data-f="${f}"><td><b>${esc(p.nombre)}</b>${p.contingente?` <span class="badge ba">Contingente</span>${p.creado_por?`<div class="li-sub">alta por ${esc(p.creado_por)}</div>`:''}`:''}${(p.certs||[]).length?'<div class="cert-fila">'+htmlCerts(p.id)+'</div>':''}<div class="li-sub pers-movil">${esc([PUESTOS[p.puesto_def]||'',bod].filter(Boolean).join(' · '))}${p.activo===false?' · Inactivo':''}${p.tiene_cedula?'':' · <b style="color:var(--amber)">Sin cédula</b>'}</div></td>
 
       <td class="pc-col">${esc(PUESTOS[p.puesto_def]||'—')}</td><td class="pc-col">${esc(bod||'—')}</td>
       <td class="pc-col">${p.activo===false?'<span class="badge bgy">Inactivo</span>':'Activo'}${p.tiene_cedula?'':' · <b style="color:var(--amber)">Sin cédula</b>'}</td>
       <td>${hoyTx}</td><td>${ult}</td>
-      <td style="text-align:right"><button class="btn btn-ghost btn-sm" onclick="openModalPersona('${p.id}')">${p.tiene_cedula?'Editar':'Registrar'}</button></td></tr>`; }).join('')+`</table></div>`;
+      <td style="text-align:right;white-space:nowrap"><button class="btn btn-ghost btn-sm" onclick="verFicha('${p.id}')">Ficha</button> <button class="btn btn-ghost btn-sm" onclick="openModalPersona('${p.id}')">${p.tiene_cedula?'Editar':'Registrar'}</button></td></tr>`; }).join('')+`</table></div>`;
   setTimeout(filtrarPersonal,0);
   return h+`</div></div>`;
 }
@@ -5569,10 +5611,47 @@ function buildMiGenteSection(){
     :`<div class="empty-text">Nadie ha marcado entrada hoy${b?' en '+esc(b):''}.</div>`;
   h+=`<div class="asig-ttl" style="margin-top:14px">Últimos 7 días</div>`;
   h+=R.length?`<div class="rt-scroll"><table class="rt-table mg-sem"><tr><th>Persona</th>${dias.map(f=>`<th>${esc(new Date(f+'T12:00:00').toLocaleDateString('es-PA',{weekday:'short',day:'numeric'}).replace('.',''))}</th>`).join('')}<th>Días</th><th>Horas</th><th>Tardanzas</th></tr>`
-      +R.map(o=>`<tr><td>${esc(o.nombre)}</td>${dias.map(f=>{ const d=o.D[f]; return `<td>${d?fmtN(d.horas)+(d.tarde?'<b style="color:var(--amber)">*</b>':''):'—'}</td>`; }).join('')}<td>${Object.keys(o.D).length}</td><td><b>${fmtN(o.horas)}</b></td><td>${o.tardes||''}</td></tr>`).join('')+`</table></div>`
+      +R.map(o=>`<tr><td><button class="lnk-ficha" onclick="verFicha('${esc(o.id)}')">${esc(o.nombre)}</button></td>${dias.map(f=>{ const d=o.D[f]; return `<td>${d?fmtN(d.horas)+(d.tarde?'<b style="color:var(--amber)">*</b>':''):'—'}</td>`; }).join('')}<td>${Object.keys(o.D).length}</td><td><b>${fmtN(o.horas)}</b></td><td>${o.tardes||''}</td></tr>`).join('')+`</table></div>`
     :`<div class="empty-text">Sin marcajes en los últimos 7 días${b?' en '+esc(b):''}.</div>`;
-  h+=`<div class="li-sub" style="margin-top:6px">Solo lectura. Horas = de la entrada (o de las ${esc(getConfig().horaInicio||'08:00')} si marcó antes) a la salida, sin el almuerzo. * = llegó tarde. Para corregir un marcaje, avisa al administrador.</div>`;
+  h+=`<div class="li-sub" style="margin-top:6px">Solo lectura. Toca un nombre para ver su ficha de desempeño. Horas = de la entrada (o de las ${esc(getConfig().horaInicio||'08:00')} si marcó antes) a la salida, sin el almuerzo. * = llegó tarde. Para corregir un marcaje, avisa al administrador.</div>`;
   return h+`</div></div>`;
+}
+// T17 · Ficha de desempeño: se calcula al mostrarla con los turnos de la semana y del mes (no se guarda nada)
+function fichaPersona(pid, ini, fin){
+  const r={turnos:0,pag:0,prod:0,apoyo:0,noprod:0,libre:0,extra:0,exceso:0,gan:0,med:0,tareas:{}};
+  const T=(S.turnosHistorial||[]).filter(t=>t.fecha>=ini&&t.fecha<=fin).map(t=>({k:engTurnoCerrado(t),hist:t.historial||[]}));
+  if(S.turno&&S.turno.fecha>=ini&&S.turno.fecha<=fin){ const k=engVivo(); if(k) T.push({k,hist:[...(S.historial||[]),...(S.tareasActivas||[])]}); }
+  T.forEach(({k,hist})=>{ const p=k.per[pid]; if(!p) return;
+    r.turnos++; r.pag+=p.base+p.extra; r.prod+=p.prod; r.apoyo+=p.apoyo; r.noprod+=p.noprod; r.libre+=p.libre; r.extra+=p.extra; r.exceso+=p.exceso||0;
+    const x=rendimientoDe([{k,hist}]).per[pid]; if(x){ r.gan+=x.ganadas; r.med+=x.medidas; }
+    hist.forEach(ta=>{ if(esAlmuerzo(ta)||ta.isEspecial||!(ta.colaboradores||[]).some(c=>c.id===pid)) return; r.tareas[ta.tarea]=(r.tareas[ta.tarea]||0)+horasTarea(ta,Date.now()); }); });
+  r.pctProd=r.pag>0.01?Math.round(Math.min(1,(r.prod+r.apoyo)/r.pag)*100):null; r.rend=r.med>0.01?Math.round(r.gan/r.med*100):null;
+  return r;
+}
+function verFicha(pid){
+  const hoy=hoyStr(), sem=fichaPersona(pid,lunesDe(hoy),hoy), mes=fichaPersona(pid,hoy.slice(0,8)+'01',hoy);
+  const p=(_personal||[]).find(x=>x.id===pid)||(S.colaboradores||[]).find(x=>x.id===pid)||{nombre:'Persona'};
+  const pc=v=>v==null?'—':`<b style="color:${COLOR_REND(v)}">${v}%</b>`, h=v=>v>0.005?fmtN(v)+' h':'—';
+  const fila=(t,f,ayuda)=>`<tr><td>${t}${ayuda?`<div class="li-sub">${ayuda}</div>`:''}</td><td class="n">${f(sem)}</td><td class="n">${f(mes)}</td></tr>`;
+  const top=Object.entries(mes.tareas).sort((a,b)=>b[1]-a[1]).slice(0,3);
+  const C=certsDe(pid);
+  document.getElementById('fiTitulo').textContent=p.nombre;
+  document.getElementById('fiBody').innerHTML=`<div class="li-sub" style="margin-bottom:8px">${esc(PUESTOS[p.puesto_def]||'')}${p.contingente?' · Contingente':''}</div>
+    <table class="rt-table ficha-tbl"><tr><th></th><th class="n">Esta semana</th><th class="n">Este mes</th></tr>
+    ${fila('Turnos',x=>x.turnos||'—')}
+    ${fila('Horas pagadas',x=>h(x.pag))}
+    ${fila('% productivo',x=>pc(x.pctProd),'horas en tareas ÷ horas pagadas')}
+    ${fila('Rendimiento',x=>pc(x.rend),'horas ganadas ÷ horas en tareas con estándar')}
+    ${fila('Sin registrar',x=>h(x.libre))}
+    ${fila('Pausas y paros',x=>h(x.noprod))}
+    ${fila('Horas extra',x=>h(x.extra)+(x.exceso>0.005?`<div class="li-sub" style="color:var(--red)">${fmtN(x.exceso)} h sobre el límite legal</div>`:''))}
+    </table>
+    <div class="asig-ttl" style="margin-top:12px">Tareas del mes</div>
+    ${top.length?top.map(([n,v])=>`<div class="ficha-tarea"><span>${esc(n)}</span><b>${fmtN(v)} h</b></div>`).join(''):'<div class="empty-text">Sin tareas este mes.</div>'}
+    <div class="asig-ttl" style="margin-top:12px">Certificaciones</div>
+    ${C.length?`<div class="cert-fila">${htmlCerts(pid)}</div>`:'<div class="li-sub">Sin certificaciones registradas.</div>'}
+    <div class="li-sub" style="margin-top:10px">Se calcula con los turnos cerrados y el turno en curso. La semana va de lunes a hoy. ${esc(AYUDA_REND)}</div>`;
+  showModal('modalFicha');
 }
 let _asVer=null;
 function verAsistencia(pid){
@@ -5750,6 +5829,7 @@ async function asignarTarea(pids, tareaId, clienteId, haceMin, tdId, lineaId, bo
   if(!S.turno||!pids.length) return;
   const tc=S.tareasCat.find(t=>t.id===tareaId), cli=S.clientes.find(c=>c.id===clienteId);
   if(!tc||!cli){ showToast('Elige tarea y cliente','error'); return; }
+  const fc=faltaCertTarea(pids,tc); if(fc.length){ showToast(msgFaltaCert(tc,fc),'error'); return; }
   const ini=inicioPara(pids,haceMin);
   cerrarActividad(pids,ini);
   const td=tdId?(S.turno.tareasDia||[]).find(x=>x.id===tdId):(S.turno.tareasDia||[]).find(x=>x.estado==='pendiente'&&x.tareaId===tareaId&&(!x.clienteId||x.clienteId===clienteId));
@@ -5896,7 +5976,8 @@ function frecuencias(){
 }
 function renderAsigTareas(){
   const q=normTxt(document.getElementById('asigBuscar').value), f=frecuencias();
-  const btn=(t,extra,cls)=>`<button class="asig-btn ${cls||''}" onclick="elegirTarea('${t.id}')"><span>${esc(t.nombre)}</span><small>${extra||''}</small></button>`;
+  const btn=(t,extra,cls)=>{ const fc=faltaCertTarea([..._sel],t);
+    return `<button class="asig-btn ${cls||''}${fc.length?' bloq':''}" onclick="elegirTarea('${t.id}')"><span>${esc(t.nombre)}</span><small>${fc.length?'Requiere '+esc(nombreCert(t.certReq))+': '+esc(fc.map(f=>f.nombre.split(' ')[0]+' '+f.motivo).join(', ')):extra||''}</small></button>`; };
   const tareas=S.tareasCat.filter(t=>!esAlmuerzo({tarea:t.nombre})&&(!q||normTxt(t.nombre).includes(q)));
   let h='';
   const plan=(S.turno.tareasDia||[]).filter(x=>x.estado==='pendiente'&&(!q||normTxt(x.tarea).includes(q)));
@@ -5981,6 +6062,7 @@ async function iniciarTarea(){
   const busy2=colIds.filter(id=>S.tareasActivas.some(t=>(t.colaboradores||[]).some(x=>x.id===id)));
   if(busy2.length){const bnames=busy2.map(id=>(S.turno.equipo.find(c=>c.id===id)||{}).nombre||id).join(', ');showToast(bnames+' ya tiene tarea activa','error');return;}
   const tc=S.tareasCat.find(t=>t.id===tId),cli=S.clientes.find(c=>c.id===cId);
+  const fc=faltaCertTarea(colIds,tc); if(fc.length){ showToast(msgFaltaCert(tc,fc),'error'); return; }
   const colabs=S.turno.equipo.filter(c=>colIds.includes(c.id));
   const rutVinculada = (S.rutinas || []).find(r => r.tareaId === tId);
   const nuevaTareaObj = {
@@ -6352,6 +6434,8 @@ function openModalTareaCat(id){
   renderTcExcel(id?(S.tareasCat.find(x=>x.id===id)||{}).excel||{}:{});
   renderTcProdCli(id?(S.tareasCat.find(x=>x.id===id)||{}).prodCli||{}:{});
   document.getElementById('tcClase').value=id?((S.tareasCat.find(x=>x.id===id)||{}).clase||'productiva'):'productiva';
+  { const sel=document.getElementById('tcCert'), cr=id?((S.tareasCat.find(x=>x.id===id)||{}).certReq||''):'';
+    sel.innerHTML='<option value="">No requiere</option>'+Object.entries(CERT_TIPOS).map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join(''); sel.value=cr; }
   toggleSinProd();
   updateTcEficInfo();
   document.getElementById('tcProd').oninput=updateTcEficInfo;
@@ -6395,6 +6479,7 @@ async function guardarTareaCat(){
   const unidad=document.getElementById('tcUnidad').value;
   const sinProd=document.getElementById('tcSinProd')?.checked||false;
   const excel={}; document.querySelectorAll('#tcExcel select').forEach(x=>{ if(x.value) excel[x.dataset.cli]=x.value; });
+  const certReq=(document.getElementById('tcCert')||{}).value||'';
   const prodCli={}; document.querySelectorAll('#tcProdCli input').forEach(x=>{ const v=parseFloat(x.value); if(v>0&&v!==prod) prodCli[x.dataset.cli]=v; });
   const ocupada=Object.entries(excel).map(([cli,k])=>S.tareasCat.find(o=>o.id!==S.editingId&&(o.excel||{})[cli]===k)).find(Boolean);
   if(ocupada){ showToast('Esa actividad del Excel ya está en «'+ocupada.nombre+'»','error'); return; }
@@ -6402,8 +6487,9 @@ async function guardarTareaCat(){
     const t=S.tareasCat.find(x=>x.id===S.editingId);
     t.nombre=nombre;t.desc=desc;t.prod=prod;t.unidad=unidad;t.efic=efic;t.sinProd=sinProd;t.excel=excel;t.clase=document.getElementById('tcClase').value;
     if(Object.keys(prodCli).length) t.prodCli=prodCli; else delete t.prodCli;
+    if(certReq) t.certReq=certReq; else delete t.certReq;
   } else {
-    S.tareasCat.push({id:uid(),nombre,desc,prod,unidad,efic,sinProd,excel,clase:document.getElementById('tcClase').value,...(Object.keys(prodCli).length?{prodCli}:{})});
+    S.tareasCat.push({id:uid(),nombre,desc,prod,unidad,efic,sinProd,excel,clase:document.getElementById('tcClase').value,...(Object.keys(prodCli).length?{prodCli}:{}),...(certReq?{certReq}:{})});
   }
   S.editingId=null;await save();hideModal('modalTareaCat');renderInsights();renderAll();showToast('Tarea guardada');
 }
@@ -8223,7 +8309,7 @@ function renderInsights(){
       const pe=((t.prod||0)*(ef/100)).toFixed(1);
       const prStr=pr!=null?pr.toFixed(1)+' '+t.unidad+'s/h':'Sin datos';
       const prCol=pr!=null&&t.prod>0?(pr/t.prod*100)>=ef?'var(--green)':'var(--amber)':'var(--mid)';
-      const sinProdBadge=(t.sinProd?'<span class="badge bgy" style="font-size:.58rem">Sin Productividad</span>':'')+(Object.keys(t.prodCli||{}).length&&!t.sinProd?`<span class="badge bi" style="font-size:.58rem" title="${esc(Object.entries(t.prodCli).map(([c,v])=>((S.clientes||[]).find(x=>x.id===c)||{}).nombre+': '+v+' '+t.unidad+'s/h').join(' · '))}">Estándar propio · ${Object.keys(t.prodCli).length} cliente(s)</span>`:'');
+      const sinProdBadge=(t.sinProd?'<span class="badge bgy" style="font-size:.58rem">Sin Productividad</span>':'')+(Object.keys(t.prodCli||{}).length&&!t.sinProd?`<span class="badge bi" style="font-size:.58rem" title="${esc(Object.entries(t.prodCli).map(([c,v])=>((S.clientes||[]).find(x=>x.id===c)||{}).nombre+': '+v+' '+t.unidad+'s/h').join(' · '))}">Estándar propio · ${Object.keys(t.prodCli).length} cliente(s)</span>`:'')+(t.certReq?`<span class="badge ba" style="font-size:.58rem">Requiere ${esc(nombreCert(t.certReq))}</span>`:'');
       const exc=Object.keys(t.excel||{}).map(c=>(S.clientes.find(x=>x.id===c)||{}).nombre).filter(Boolean);
       const vincBadge=(S.maestro||[]).length&&!esAlmuerzo({tarea:t.nombre})?(exc.length?`<span class="badge bi" style="font-size:.58rem" title="Nombre en el Excel configurado para: ${exc.join(', ')}">Excel · ${exc.length} cliente(s)</span>`:'<span class="badge ba" style="font-size:.58rem">Sin nombre en Excel</span>'):'';
       h+=`<div class="list-item" style="flex-direction:column;align-items:flex-start;gap:5px">
