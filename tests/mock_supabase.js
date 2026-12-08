@@ -211,14 +211,55 @@
         marcajes:[...new Set(SRV.marcas.filter(m=>m.key===a.p_key&&!m.anulado).map(m=>m.fecha))].sort().map(f=>({dia:f,n:SRV.marcas.filter(m=>m.key===a.p_key&&!m.anulado&&m.fecha===f).length,auto:SRV.marcas.filter(m=>m.key===a.p_key&&m.fecha===f&&/Salida automática/.test(m.motivo||'')).length}))}};},
     ch_list_archivos:a=>{const u=user(a.p_token);if(!u)return err('SESION','28000');if(!['admin','supervisor'].includes(u.rol))return err('PERMISO','42501');
       return{data:Object.keys(SRV.rows).filter(k=>k.startsWith(a.p_key+'_arch_')).sort().map(k=>{const v=JSON.parse(SRV.rows[k].value);return{mes:k.slice(-7),bytes:SRV.rows[k].value.length,version:SRV.rows[k].version,turnos:v.turnos,lineas:v.lineas};})};},
-    ch_get_archivo:a=>{const u=user(a.p_token);if(!u)return err('SESION','28000');if(!['admin','supervisor'].includes(u.rol))return err('PERMISO','42501');const r=SRV.rows[a.p_key+'_arch_'+a.p_mes];return{data:r?JSON.parse(r.value):null};},
+    ch_get_archivo:a=>{const u=user(a.p_token);if(!u)return err('SESION','28000');if(!['admin','supervisor'].includes(u.rol))return err('PERMISO','42501');const r=SRV.rows[a.p_key+'_arch_'+a.p_mes];if(!r)return{data:null};const v=JSON.parse(r.value);if(u.rol!=='admin')delete v.costos;return{data:v};},
     ch_respaldo_crear:a=>{const u=user(a.p_token);if(!u)return err('SESION','28000');if(u.rol!=='admin')return err('PERMISO','42501');const r=SRV.rows[a.p_key];if(!r)return err('NO_EXISTE');SRV.respaldos=SRV.respaldos||[];SRV.respaldos.push({key:a.p_key,version:r.version,value:JSON.stringify(r.value),motivo:a.p_motivo});return{data:SRV.respaldos.length};},
-    ch_save_archivo:a=>{const u=user(a.p_token);if(!u)return err('SESION','28000');if(!['admin','supervisor'].includes(u.rol))return err('PERMISO','42501');if(!/^\d{4}-\d{2}$/.test(a.p_mes||''))return err('KEY');
+    ch_save_archivo:a=>{const u=user(a.p_token);if(!u)return err('SESION','28000');if(u.rol!=='admin')return err('PERMISO','42501');if(!/^\d{4}-\d{2}$/.test(a.p_mes||''))return err('KEY');
       JSON.parse(a.p_value);if(!Object.keys(SRV.rows).some(k=>k.startsWith(a.p_key+'_arch_'))){SRV.respaldos=SRV.respaldos||[];SRV.respaldos.push({key:a.p_key,version:SRV.rows[a.p_key].version,value:JSON.stringify(SRV.rows[a.p_key].value),motivo:'Antes del primer archivo mensual'});}
       const k=a.p_key+'_arch_'+a.p_mes,r=SRV.rows[k];SRV.rows[k]={value:a.p_value,version:r?r.version+1:1};return{data:SRV.rows[k].version};},
     ch_check_pass:a=>{const u=user(a.p_token);if(!u)return err('SESION','28000');return{data:['admin','supervisor'].includes(u.rol)&&u.pass===a.p_pass};},
     ch_disable_user:a=>{const u=user(a.p_token);if(a.p_id===u.id)return err('ULTIMO_ADMIN');SRV.users.find(x=>x.id===a.p_id).activo=false;return{data:null};},
   };
+  // ═══ T13 · Seguridad (igual que 20261208_t13_seguridad.sql) ═══
+  // Bloqueo de 15 min tras 5 fallos; los inicios de sesión devuelven {_error} en data
+  SRV.intentos={};
+  const bloq=cl=>{const i=SRV.intentos[cl];return i&&i.hasta>Date.now()?Math.ceil((i.hasta-Date.now())/60000):0;};
+  const fallo=cl=>{const i=SRV.intentos[cl]||(SRV.intentos[cl]={f:0,ult:0,hasta:0});if(Date.now()-i.ult>15*60000||i.hasta){i.f=0;i.hasta=0;}i.f++;i.ult=Date.now();if(i.f>=5){i.hasta=Date.now()+15*60000;i.f=0;return 15;}return 0;};
+  const okI=cl=>{delete SRV.intentos[cl];};
+  const eB=m=>({data:{_error:'BLOQUEADO',_code:'28000',min:m}});
+  const conBloqueo=(fn,clave,motivo)=>a=>{const cl=clave(a),m=bloq(cl);if(m)return eB(m);const r=fn(a);
+    if(r.error&&r.error.message===motivo){const mm=fallo(cl);return mm?eB(mm):{data:{_error:motivo,_code:'28000'}};}if(!r.error)okI(cl);return r;};
+  const cedCl=a=>'c:'+a.p_key+':'+a.p_persona;
+  ['ch_marcar','ch_linea_login','ch_operador_login'].forEach(k=>{fns[k]=conBloqueo(fns[k],cedCl,'CEDULA');});
+  const loginBase=fns.ch_login;
+  fns.ch_login=conBloqueo(a=>{const r=loginBase(a);if(r.data){const u=SRV.users.find(x=>x.id===r.data.user.id);r.data.user.pin=!!u.pin;okI('p:'+u.username);}return r;},a=>'u:'+String(a.p_username||'').trim().toLowerCase(),'CREDENCIALES');
+  const meBase=fns.ch_me;
+  fns.ch_me=a=>{const r=meBase(a);if(r.data){r.data.pin=!!user(a.p_token).pin;}return r;};
+  fns.ch_login_pin=a=>{const un=String(a.p_username||'').trim().toLowerCase(),m=Math.max(bloq('u:'+un),bloq('p:'+un));if(m)return eB(m);
+    const u=SRV.users.find(x=>x.username===un&&x.activo);if(!u||!u.pin)return{data:{_error:'PIN_OFF',_code:'28000'}};
+    if(u.pin!==a.p_pin){if(fallo('p:'+un)){u.pin=null;okI('p:'+un);return{data:{_error:'PIN_OFF',_code:'28000'}};}return{data:{_error:'PIN',_code:'28000'}};}
+    okI('p:'+un);const t='tok'+Math.random();SRV.sessions[t]=u.id;localStorage.setItem('__mock_sess',JSON.stringify(SRV.sessions));
+    return{data:{token:t,user:{id:u.id,username:u.username,nombre:u.nombre,rol:u.rol,pin:true}}};};
+  fns.ch_pin_set=a=>{const u=user(a.p_token);if(!u)return err('SESION','28000');if(!['admin','supervisor','responsable'].includes(u.rol))return err('PERMISO','42501');
+    const cl='u:'+u.username,m=bloq(cl);if(m)return{data:{_error:'BLOQUEADO',_code:'P0001',min:m}};
+    if(u.pass!==a.p_pass){const mm=fallo(cl);return{data:mm?{_error:'BLOQUEADO',_code:'P0001',min:mm}:{_error:'CLAVE',_code:'P0001'}};}okI(cl);
+    if(!a.p_pin){u.pin=null;return{data:{pin:false}};}
+    if(!/^[0-9]{4}$/.test(a.p_pin))return{data:{_error:'PIN_FORMATO',_code:'P0001'}};
+    if(/^(.)\1{3}$/.test(a.p_pin)||'0123456789'.includes(a.p_pin)||'9876543210'.includes(a.p_pin))return{data:{_error:'PIN_FACIL',_code:'P0001'}};
+    u.pin=a.p_pin;okI('p:'+u.username);return{data:{pin:true}};};
+  // Supervisor y responsable: sin tarifas ni costos al leer; al guardar se repone lo guardado
+  const TOP=['tarifasCliente','tarifasOrigen','proformas','cotizaciones','servicios'],CFG=['tarifaAG','tarifaOperador','tarifaSupervisor'],
+    ARR={cargos:['costoDia'],lineasTipo:['costo'],lineas:['costo'],turnosHistorial:['costoPagado','costoProductivo','costoPerdido']};
+  const sinCostos=v=>{const o=clone(v);TOP.forEach(k=>delete o[k]);if(o.config&&typeof o.config==='object')CFG.forEach(k=>delete o.config[k]);
+    Object.entries(ARR).forEach(([k,c])=>{if(Array.isArray(o[k]))o[k].forEach(e=>{if(e&&typeof e==='object')c.forEach(f=>delete e[f]);});});return o;};
+  const conCostos=(n,cur)=>{const o=clone(n);cur=cur||{};TOP.forEach(k=>{delete o[k];if(k in cur)o[k]=clone(cur[k]);});
+    if(o.config&&typeof o.config==='object'){CFG.forEach(k=>{delete o.config[k];if(cur.config&&k in cur.config)o.config[k]=cur.config[k];});}
+    Object.entries(ARR).forEach(([k,c])=>{if(!Array.isArray(o[k]))return;o[k].forEach(e=>{if(!e||typeof e!=='object')return;const m=(cur[k]||[]).find(x=>x&&x.id===e.id);c.forEach(f=>delete e[f]);
+      if(m)c.forEach(f=>{if(f in m)e[f]=clone(m[f]);});else if(k==='lineas'&&e.tipoId){const t=(cur.lineasTipo||[]).find(x=>x.id===e.tipoId);e.costo=t&&t.costo!==undefined?clone(t.costo):null;}});});return o;};
+  const noVe=u=>u&&['supervisor','responsable'].includes(u.rol);
+  const getBase=fns.ch_get_state,saveBase=fns.ch_save_state;
+  fns.ch_get_state=a=>{const r=getBase(a);if(r.data&&r.data.value&&noVe(user(a.p_token)))r.data.value=sinCostos(r.data.value);return r;};
+  fns.ch_save_state=a=>{const u=user(a.p_token),r=SRV.rows[a.p_key];if(noVe(u)&&r&&r.version===a.p_version)a={...a,p_value:conCostos(a.p_value,r.value)};return saveBase(a);};
+  SRV.sinCostos=sinCostos;
   // Edge Function push-marcaje simulada: deja registro de los pedidos
   SRV.push=[]; SRV.subs=[];
   fns.ch_push_subscribe=a=>{const u=user(a.p_token);if(!u)return err('SESION','28000');if(!['admin','supervisor','responsable'].includes(u.rol))return err('PERMISO','42501');SRV.subs=SRV.subs.filter(x=>x.endpoint!==a.p_endpoint);SRV.subs.push({endpoint:a.p_endpoint,usuario_id:u.id,key:a.p_key});return{data:null};};

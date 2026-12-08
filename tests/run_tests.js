@@ -2190,6 +2190,72 @@ async function newPage(browser, opts = {}) {
   ok(ca.errors.length === 0, 'Cierre automático sin errores JS (' + ca.errors.join(' | ') + ')');
   await ca.ctx.close();
 
+  // T13 · Seguridad: supervisor sin tarifas; bloqueo tras 5 intentos; PIN opcional
+  {
+    const sg = await newPage(browser);
+    await sg.page.goto(BASE); await sg.page.waitForTimeout(400);
+    await sg.page.evaluate(() => { const v = window.__SRV.rows.ctrl_horas_test.value;
+      Object.assign(v.config, { tarifaOperador: 52, tarifaAG: 38, tarifaSupervisor: 61 });
+      v.cargos = [{ id: 'operador', nombre: 'Operador', costoDia: 52 }, { id: 'ag', nombre: 'Ayudante general', costoDia: 38 }];
+      v.lineasTipo = [{ id: 'tipoS', nombre: 'Etiquetado', unidad: 'pallet', costo: { monto: 7.5, udm: 'paleta', cajasPorPallet: 0 }, prod: 10, apoyo: [] }];
+      v.lineas = []; v.tarifasCliente = { k1: { s1: 99 } }; v.proformas = [{ id: 'pf1', numero: 'PF-0001', estado: 'revision', items: [] }];
+      v.turnosHistorial[0].costoPagado = 123.45; });
+    // 6.º intento bloqueado: 5 claves malas y luego la buena
+    for (let i = 0; i < 5; i++) { await sg.page.fill('#loginUser', 'super'); await sg.page.fill('#loginPass', 'mala' + i); await sg.page.click('#loginBtn'); await sg.page.waitForTimeout(150); }
+    const tras5 = await sg.page.textContent('#loginErr');
+    await sg.page.fill('#loginUser', 'super'); await sg.page.fill('#loginPass', 'secreto2'); await sg.page.click('#loginBtn'); await sg.page.waitForTimeout(400);
+    const tras6 = await sg.page.textContent('#loginErr');
+    ok(/Demasiados intentos/.test(tras5) && /Demasiados intentos fallidos\. Espera 15 minutos/.test(tras6) && await sg.page.isHidden('#appScreen'), 'T13 · login: tras 5 intentos fallidos, el 6.º (aunque sea correcto) queda bloqueado 15 minutos');
+    // pasados los 15 minutos entra
+    await sg.page.evaluate(() => { Object.values(window.__SRV.intentos).forEach(i => { i.hasta = Date.now() - 1; }); });
+    await sg.page.fill('#loginUser', 'super'); await sg.page.fill('#loginPass', 'secreto2'); await sg.page.click('#loginBtn'); await sg.page.waitForTimeout(1200);
+    ok(await sg.page.isVisible('#appScreen'), 'T13 · login: pasado el bloqueo, la contraseña correcta entra');
+    // Supervisor sin tarifas ni costos en lo que recibe
+    const sup = await sg.page.evaluate(async () => {
+      const r = {}, g = await rpc('ch_get_state', { p_token: SESSION.token, p_key: STATE_KEY }), txt = JSON.stringify(g.value);
+      r.sinTarifas = !/tarifaOperador|tarifaAG|tarifaSupervisor|costoDia|"costo"|costoPagado|tarifasCliente|proformas|123\.45|"monto"/.test(txt);
+      r.enMemoria = !/123\.45|"monto"|tarifasCliente":\{"k1/.test(JSON.stringify({ c: (S.cargos || []), t: S.lineasTipo, h: S.turnosHistorial, tc: S.tarifasCliente }));
+      // al guardar (y al crear una línea de ese tipo) no se borra nada de lo que no ve
+      S.lineas.push({ ...nuevaLinea(tipoLinea('tipoS'), 50, 8, hoyStr()), id: 'linS' }); await save();
+      const v = window.__SRV.rows.ctrl_horas_test.value;
+      r.conserva = v.config.tarifaOperador === 52 && v.config.tarifaSupervisor === 61 && v.cargos[0].costoDia === 52 && v.lineasTipo[0].costo.monto === 7.5
+        && v.tarifasCliente.k1.s1 === 99 && v.proformas.length === 1 && v.turnosHistorial[0].costoPagado === 123.45;
+      r.lineaNueva = (v.lineas.find(l => l.id === 'linS') || {}).costo?.monto === 7.5;
+      r.pinBtn = !document.getElementById('pinCfgBtn').classList.contains('hidden');
+      return r; });
+    ok(sup.sinTarifas && sup.enMemoria, 'T13 · el supervisor no recibe tarifas, costos ni proformas (0 en el JSON)');
+    ok(sup.conserva && sup.lineaNueva, 'T13 · al guardar el supervisor se conservan tarifas y costos; la línea nueva toma el costo de su tipo');
+    ok(sup.pinBtn, 'T13 · «PIN de entrada» al pie del menú');
+    // Cédula en la tablet: 5 errores bloquean a esa persona 15 minutos
+    const ced = await sg.page.evaluate(async () => {
+      window.__SRV.personal.push({ key: STATE_KEY, id: 'pz', nombre: 'Zoila Prueba', cedula: '8-123-456', activo: true, puesto_def: 'ag' });
+      const intento = async c => { try { await rpc('ch_marcar', { p_token: SESSION.token, p_key: STATE_KEY, p_persona: 'pz', p_cedula: c, p_tipo: 'entrada', p_puesto: 'ag' }); return 'ok'; } catch (e) { return esBloqueo(e) ? 'bloq' : e.message; } };
+      const r = []; for (let i = 0; i < 4; i++) r.push(await intento('0-0-' + i));
+      r.push(await intento('0-0-9')); r.push(await intento('8-123-456'));
+      const linea = await (async () => { try { await rpc('ch_linea_login', { p_key: STATE_KEY, p_linea: 'x', p_persona: 'pz', p_cedula: '8-123-456' }); return 'ok'; } catch (e) { return esBloqueo(e) ? 'bloq' : e.message; } })();
+      return { r, linea, msg: msgBloqueo({ min: 15 }) }; });
+    ok(ced.r.slice(0, 4).every(x => x === 'CEDULA') && ced.r[4] === 'bloq' && ced.r[5] === 'bloq' && ced.linea === 'bloq', 'T13 · tablet: 5 cédulas erradas bloquean a esa persona 15 minutos (marcaje, línea y operador) (' + ced.r.join(',') + ')');
+    // PIN opcional
+    await sg.page.evaluate(() => abrirPin()); await sg.page.waitForTimeout(200);
+    await sg.page.fill('#pnPass', 'secreto2'); await sg.page.fill('#pnPin', '1234'); await sg.page.fill('#pnPin2', '1234'); await sg.page.evaluate(() => guardarPin()); await sg.page.waitForTimeout(200);
+    const facil = await sg.page.textContent('#pnErr');
+    await sg.page.fill('#pnPin', '4826'); await sg.page.fill('#pnPin2', '4826'); await sg.page.evaluate(() => guardarPin()); await sg.page.waitForTimeout(300);
+    const guardado = await sg.page.evaluate(() => localStorage.getItem(PIN_KEY) === 'super' && currentUser.pin === true && document.getElementById('modalPin').classList.contains('hidden'));
+    ok(/fácil/.test(facil) && guardado, 'T13 · PIN: se crea con la contraseña actual; no acepta uno fácil (1234)');
+    await sg.page.evaluate(() => doLogout()); await sg.page.waitForTimeout(400);
+    const pantallaPin = await sg.page.evaluate(() => !document.getElementById('pinLogin').classList.contains('hidden') && document.getElementById('claveLogin').classList.contains('hidden') && /super/.test(document.getElementById('pinUserLbl').textContent));
+    await sg.page.screenshot({ path: SHOTS + '/t13_login_pin.png' });
+    await sg.page.fill('#loginPin', '4826'); await sg.page.waitForTimeout(1200);
+    ok(pantallaPin && await sg.page.isVisible('#appScreen'), 'T13 · PIN: en su teléfono entra con los 4 dígitos');
+    await sg.page.evaluate(() => doLogout()); await sg.page.waitForTimeout(400);
+    for (let i = 0; i < 5; i++) { await sg.page.fill('#loginPin', '000' + i); await sg.page.waitForTimeout(200); }
+    const off = await sg.page.evaluate(() => ({ txt: document.getElementById('loginErr').textContent, clave: !document.getElementById('claveLogin').classList.contains('hidden'), sinMarca: !localStorage.getItem(PIN_KEY), user: document.getElementById('loginUser').value }));
+    await sg.page.fill('#loginPass', 'secreto2'); await sg.page.click('#loginBtn'); await sg.page.waitForTimeout(1200);
+    ok(/desactivado/.test(off.txt) && off.clave && off.sinMarca && off.user === 'super' && await sg.page.isVisible('#appScreen'), 'T13 · PIN: 5 PIN errados lo desactivan y entra con su contraseña');
+    ok(sg.errors.length === 0, 'T13 sin errores JS (' + sg.errors.join(' | ') + ')');
+    await sg.ctx.close();
+  }
+
   await browser.close();
   console.log(fails ? `\n${fails} FALLAS` : '\nTODO OK');
   process.exit(fails ? 1 : 0);

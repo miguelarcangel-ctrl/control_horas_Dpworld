@@ -502,6 +502,10 @@ body.con-sel .avisos-app{bottom:90px}
 #dpwItems{grid-auto-rows:max-content}
 #dpwItems .dpw-sub{overflow:visible;white-space:normal;letter-spacing:normal;text-transform:none;font-size:inherit;font-weight:inherit;color:inherit}
 .rp-op{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left}.rp-op small{font-family:'Barlow',sans-serif;font-weight:400;text-transform:none;letter-spacing:0;font-size:.78rem;opacity:.85}
+.pin-link{display:block;width:100%;margin-top:10px;background:none;border:0;color:var(--dpw-indigo,#1B3F95);font:600 13px var(--dpw-fd,inherit);text-decoration:underline;cursor:pointer;padding:4px}
+.pin-quien{font-size:14px;color:#555;margin:0 0 10px}.pin-quien b{color:#1B3F95}
+.pin-in{letter-spacing:10px;font-size:22px!important;text-align:center}
+#pinCfgBtn{text-transform:none}
 .la-entrar{margin-top:8px;background:transparent!important;color:var(--dpw-indigo,#1B3F95)!important;border:1.5px solid currentColor!important;box-shadow:none!important}
 .la-full{position:fixed;inset:0;z-index:1100;background:var(--bg);overflow-y:auto;padding:12px;display:flex;flex-direction:column}
 .la-paso{max-width:560px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:12px;padding-top:8px}
@@ -937,9 +941,18 @@ body.en-kiosco .door-demo-tag{display:none}
     </div>
     <div class="tv-login-aviso hidden" id="tvLoginAviso">Vista TV: entra con el usuario administrador. La sesión queda guardada en esta pantalla.</div>
     <div class="dpw-lg-err" id="loginErr">Usuario o contraseña incorrectos</div>
+    <div class="hidden" id="pinLogin">
+      <div class="pin-quien">Entrar como <b id="pinUserLbl"></b></div>
+      <div class="dpw-lg-fg"><label class="dpw-lg-lbl" for="loginPin">PIN de 4 dígitos</label><input type="password" class="dpw-lg-in pin-in" id="loginPin" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••" oninput="this.value=this.value.replace(/\D/g,'').slice(0,4);if(this.value.length===4)doLoginPin()" onkeydown="if(event.key==='Enter')doLoginPin()"></div>
+      <button class="dpw-lg-btn" id="pinLoginBtn" onclick="doLoginPin()">Entrar con PIN</button>
+      <button type="button" class="pin-link" onclick="usarClave()">Usar usuario y contraseña</button>
+    </div>
+    <div id="claveLogin">
     <div class="dpw-lg-fg"><label class="dpw-lg-lbl" for="loginUser">Usuario</label><input type="text" class="dpw-lg-in" id="loginUser" placeholder="Ingresa tu usuario" autocomplete="username"></div>
     <div class="dpw-lg-fg"><label class="dpw-lg-lbl" for="loginPass">Contraseña</label><input type="password" class="dpw-lg-in" id="loginPass" placeholder="••••••••" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()"></div>
     <button class="dpw-lg-btn" id="loginBtn" onclick="doLogin()">Iniciar sesión</button>
+    <button type="button" class="pin-link hidden" id="volverPin" onclick="usarPin()">Entrar con mi PIN</button>
+    </div>
     <button type="button" class="dpw-lg-btn la-entrar" id="btnIngresarLinea" onclick="lineaInicio()">Ingresar como línea</button>
     <button type="button" class="dpw-lg-btn la-entrar" id="btnIngresarOperador" onclick="opInicio()">Ingresar como operador</button>
     <button type="button" class="dpw-lg-btn la-entrar" id="btnRegistro" onclick="regInicio()">Mi registro y disponibilidad</button>
@@ -991,7 +1004,7 @@ body.en-kiosco .door-demo-tag{display:none}
     <div class="dpw-drawer-h"><div class="dpw-logo"><img src="door/door-logo-sm.png" alt="Door Logistic"></div><div><div class="dpw-title">DOOR LOGISTIC</div><div class="dpw-sub">Control de Horas</div></div><button type="button" class="dpw-close" data-dpw="menu-close" aria-label="Cerrar menú">×</button></div>
     <div class="dpw-who" id="dpwWho"></div>
     <div class="dpw-items" id="dpwItems"></div>
-    <div class="dpw-drawer-f"><span></span><button type="button" class="dpw-salir" onclick="DPW.cerrarMenu();pedirSalir()">Salir</button></div>
+    <div class="dpw-drawer-f"><button type="button" class="dpw-salir hidden" id="pinCfgBtn" onclick="DPW.cerrarMenu();abrirPin()">PIN de entrada</button><span></span><button type="button" class="dpw-salir" onclick="DPW.cerrarMenu();pedirSalir()">Salir</button></div>
   </nav>
 
   <div class="modo-prueba-bar hidden" id="modoPruebaBar">MODO PRUEBA · datos de ensayo</div>
@@ -1660,6 +1673,20 @@ body.en-kiosco .door-demo-tag{display:none}
     <div id="asBody" style="display:flex;flex-direction:column;gap:8px"></div>
   </div>
 </div>
+<div class="overlay hidden" id="modalPin">
+  <div class="modal">
+    <div class="modal-hdr"><span class="modal-title">PIN de entrada</span><span class="modal-close" onclick="hideModal('modalPin')">×</span></div>
+    <div class="li-sub" id="pnEstado"></div>
+    <button class="btn btn-ghost btn-full hidden" id="pnUsarAqui" onclick="pinUsarAqui()" style="margin-top:8px">Usar mi PIN en este teléfono</button>
+    <div class="field"><label>Tu contraseña actual</label><input type="password" id="pnPass" autocomplete="current-password"></div>
+    <div class="field"><label>PIN nuevo (4 números)</label><input type="password" id="pnPin" inputmode="numeric" maxlength="4" autocomplete="off" oninput="this.value=this.value.replace(/\D/g,'').slice(0,4)"></div>
+    <div class="field"><label>Repite el PIN</label><input type="password" id="pnPin2" inputmode="numeric" maxlength="4" autocomplete="off" oninput="this.value=this.value.replace(/\D/g,'').slice(0,4)" onkeydown="if(event.key==='Enter')guardarPin()"></div>
+    <div class="info-box">Si lo olvidas, entras con tu contraseña. Después de 5 PIN errados el PIN se desactiva.</div>
+    <div class="err-box hidden" id="pnErr"></div>
+    <button class="btn btn-green btn-full" onclick="guardarPin()">Guardar PIN</button>
+    <button class="btn btn-ghost btn-full hidden" id="pnQuitar" onclick="guardarPin(true)" style="margin-top:8px">Quitar mi PIN</button>
+  </div>
+</div>
 <div class="overlay hidden" id="modalGuia">
   <div class="modal">
     <div class="modal-hdr"><span class="modal-title">Guía de uso</span><span class="modal-close" onclick="hideModal('modalGuia')">×</span></div>
@@ -2084,8 +2111,13 @@ function costoConSobretiempo(cargo, durH, fecha){
 async function rpc(fn,args){
   const {data,error}=await db.rpc(fn,args||{});
   if(error){ const e=new Error(error.message||'Error'); e.code=error.code; throw e; }
+  // T13: los inicios de sesión devuelven el fallo como {_error} (así el servidor anota el intento); aquí vuelve a ser un error
+  if(data&&typeof data==='object'&&!Array.isArray(data)&&data._error){ const e=new Error(data._error); e.code=data._code||'P0001'; e.min=data.min||0; throw e; }
   return data;
 }
+// T13: tras 5 intentos fallidos se bloquea 15 minutos
+const esBloqueo=e=>!!e&&/BLOQUEADO/.test(e.message||'');
+const msgBloqueo=e=>'Demasiados intentos fallidos. Espera '+(e.min||15)+' minuto'+((e.min||15)===1?'':'s')+' e inténtalo de nuevo.';
 const esSesionVencida=e=>!!e&&(e.code==='28000'||/SESION/.test(e.message||''));
 const esConflicto=e=>!!e&&(e.code==='40001'||/CONFLICT/.test(e.message||''));
 function stableStr(o){
@@ -2232,7 +2264,16 @@ function inyectarArchivos(){
   if(Object.keys(A).length) S.turnosHistorial.sort((a,b)=>(a.fecha||'').localeCompare(b.fecha||'')||(a.inicio||0)-(b.inicio||0));
 }
 async function listarArchivos(){ try{ _archLista=await rpc('ch_list_archivos',{p_token:SESSION.token,p_key:STATE_KEY})||[]; }catch(e){ _archLista=_archLista||[]; } return _archLista; }
-async function leerArchivo(mes){ const r=await rpc('ch_get_archivo',{p_token:SESSION.token,p_key:STATE_KEY,p_mes:mes}); const d=r?await gzDesempacar(r):null; if(d) (d.turnosHistorial||[]).forEach(expandirTurno); return d; }
+async function leerArchivo(mes){ const r=await rpc('ch_get_archivo',{p_token:SESSION.token,p_key:STATE_KEY,p_mes:mes}); const d=r?await gzDesempacar(r):null; if(d){ reponerCostosArch(d,r.costos); (d.turnosHistorial||[]).forEach(expandirTurno); } return d; }
+// T13: en el archivo los costos van aparte (sin comprimir) para que el servidor no se los entregue al supervisor
+const CAMPOS_COSTO_T=['costoPagado','costoProductivo','costoPerdido'];
+function separarCostosArch(d){ const c={t:{},l:{}};
+  d.turnosHistorial=(d.turnosHistorial||[]).map(t=>{ if(!t||CAMPOS_COSTO_T.every(k=>t[k]===undefined)) return t; const y={...t}; c.t[t.id]=CAMPOS_COSTO_T.map(k=>y[k]); CAMPOS_COSTO_T.forEach(k=>delete y[k]); return y; });
+  d.lineas=(d.lineas||[]).map(l=>{ if(!l||l.costo===undefined) return l; const y={...l}; c.l[l.id]=y.costo; delete y.costo; return y; });
+  return c; }
+function reponerCostosArch(d,c){ if(!c) return;
+  (d.turnosHistorial||[]).forEach(t=>{ const v=(c.t||{})[t.id]; if(v) CAMPOS_COSTO_T.forEach((k,i)=>{ if(v[i]!==undefined&&v[i]!==null) t[k]=v[i]; }); });
+  (d.lineas||[]).forEach(l=>{ if(c.l&&l.id in c.l) l.costo=c.l[l.id]; }); }
 // Meses archivados que hacen falta para un rango y aún no están en memoria
 function archivosFaltan(desde, hasta){
   if(!_archLista||!desde) return []; const ya=S._arch||{};
@@ -2251,14 +2292,14 @@ function candidatosArchivo(){
   return G;
 }
 async function archivarMeses(silencio){
-  if(!currentUser||!['admin','supervisor'].includes(currentUser.rol)) return null;
+  if(!currentUser||currentUser.rol!=='admin') return null;   // T13: solo el administrador archiva (el archivo lleva los costos)
   const G=candidatosArchivo(), meses=Object.keys(G).sort(); if(!meses.length){ if(!silencio) showToast('No hay meses anteriores por archivar','info'); return {meses:[]}; }
   const hecho=[];
   for(const m of meses){
     const prev=await leerArchivo(m).catch(()=>null)||{turnosHistorial:[],lineas:[]}, une=(a,b)=>{ const ids=new Set(a.map(x=>x.id)); return [...a,...b.filter(x=>!ids.has(x.id)).map(x=>{ const y={...x}; delete y._arch; return y; })]; };
     const datos={turnosHistorial:une(prev.turnosHistorial||[],G[m].turnosHistorial),lineas:une(prev.lineas||[],G[m].lineas)};
-    const pk=await gzEmpacar({...datos,turnosHistorial:datos.turnosHistorial.map(t=>t.cmp?compactarTurno(t):t)});
-    await rpc('ch_save_archivo',{p_token:SESSION.token,p_key:STATE_KEY,p_mes:m,p_value:JSON.stringify({...pk,v:1,turnos:datos.turnosHistorial.length,lineas:datos.lineas.length})});
+    const emp={...datos,turnosHistorial:datos.turnosHistorial.map(t=>t.cmp?compactarTurno(t):t)}, costos=separarCostosArch(emp), pk=await gzEmpacar(emp);
+    await rpc('ch_save_archivo',{p_token:SESSION.token,p_key:STATE_KEY,p_mes:m,p_value:JSON.stringify({...pk,v:1,turnos:datos.turnosHistorial.length,lineas:datos.lineas.length,costos})});
     // Verificación: se lee de vuelta antes de quitarlo de la llave principal
     const vuelta=await leerArchivo(m), ok=vuelta&&G[m].turnosHistorial.every(t=>vuelta.turnosHistorial.some(x=>x.id===t.id))&&G[m].lineas.every(l=>vuelta.lineas.some(x=>x.id===l.id));
     if(!ok) throw new Error('El archivo de '+m+' no se pudo verificar; no se quitó nada');
@@ -2321,6 +2362,7 @@ function sesionVencida(){
   SESSION=null; currentUser=null; localStorage.removeItem(SESS_KEY);
   document.getElementById('appScreen').classList.add('hidden');
   document.getElementById('loginScreen').style.display='flex';
+  pintarLoginPin();
   const errEl=document.getElementById('loginErr'); errEl.textContent='Tu sesión venció. Ingresa de nuevo.'; errEl.style.display='block';
 }
 
@@ -2337,16 +2379,69 @@ async function doLogin(){
   try{
     const r=await Promise.race([rpc('ch_login',{p_username:user,p_pass:pass}),
       new Promise((_,rej)=>setTimeout(()=>rej(new Error('Sin respuesta del servidor (15s). Verifica tu conexión.')),15000))]);
-    SESSION=r; currentUser=r.user; localStorage.setItem(SESS_KEY,JSON.stringify(r));
     document.getElementById('loginPass').value='';
-    await startApp();
+    await entrarCon(r);
   }catch(e){
     SESSION=null; currentUser=null;
-    errEl.textContent=/CREDENCIALES/.test(e.message)?'Usuario o contraseña incorrectos':(e.message||'Error al iniciar sesión.');
+    errEl.textContent=esBloqueo(e)?msgBloqueo(e):/CREDENCIALES/.test(e.message)?'Usuario o contraseña incorrectos':(e.message||'Error al iniciar sesión.');
     errEl.style.display='block';
   }finally{
     if(btn){btn.textContent='Iniciar sesión';btn.disabled=false;}
   }
+}
+// ═══ T13 · PIN de entrada (opcional) ═══
+// Cada usuario puede crear un PIN de 4 dígitos para entrar más rápido en su propio teléfono. El teléfono recuerda a quién
+// pertenece (PIN_KEY); quien lo olvide entra con su contraseña. 5 PIN errados lo desactivan en el servidor.
+const PIN_KEY='ch_pin_usuario';
+const pinUsuario=()=>{ try{ return localStorage.getItem(PIN_KEY)||''; }catch(e){ return ''; } };
+async function entrarCon(r){
+  SESSION=r; currentUser=r.user; localStorage.setItem(SESS_KEY,JSON.stringify(r));
+  if(pinUsuario()===r.user.username&&!r.user.pin) localStorage.removeItem(PIN_KEY);
+  await startApp();
+}
+function pintarLoginPin(){
+  const u=pinUsuario(), con=!!u&&!IS_TV, el=document.getElementById('pinLogin'); if(!el) return;
+  el.classList.toggle('hidden',!con||!!el.dataset.clave); document.getElementById('claveLogin').classList.toggle('hidden',con&&!el.dataset.clave);
+  document.getElementById('volverPin').classList.toggle('hidden',!con||!el.dataset.clave);
+  if(con) document.getElementById('pinUserLbl').textContent=u;
+}
+function usarClave(){ const el=document.getElementById('pinLogin'); el.dataset.clave='1'; const u=document.getElementById('loginUser'); if(!u.value) u.value=pinUsuario(); pintarLoginPin(); document.getElementById('loginErr').style.display='none'; }
+function usarPin(){ delete document.getElementById('pinLogin').dataset.clave; pintarLoginPin(); document.getElementById('loginErr').style.display='none'; }
+async function doLoginPin(){
+  const user=pinUsuario(), inp=document.getElementById('loginPin'), pin=inp.value, errEl=document.getElementById('loginErr'), btn=document.getElementById('pinLoginBtn');
+  errEl.style.display='none';
+  if(!/^\d{4}$/.test(pin)){ errEl.textContent='El PIN tiene 4 dígitos.'; errEl.style.display='block'; return; }
+  if(btn.disabled) return; btn.disabled=true; btn.textContent='Entrando…';
+  try{ const r=await rpc('ch_login_pin',{p_username:user,p_pin:pin}); inp.value=''; await entrarCon(r); }
+  catch(e){
+    SESSION=null; currentUser=null; inp.value='';
+    if(/PIN_OFF/.test(e.message)){ localStorage.removeItem(PIN_KEY); usarClave(); errEl.textContent='Tu PIN quedó desactivado. Entra con tu usuario y contraseña; puedes crear uno nuevo en el menú.'; }
+    else errEl.textContent=esBloqueo(e)?msgBloqueo(e):/PIN/.test(e.message)?'PIN incorrecto':(e.message||'No se pudo entrar.');
+    errEl.style.display='block';
+  }finally{ btn.disabled=false; btn.textContent='Entrar con PIN'; }
+}
+function pintarPinBtn(){ const b=document.getElementById('pinCfgBtn'); if(b) b.classList.toggle('hidden',!currentUser||!['admin','supervisor','responsable'].includes(currentUser.rol)||IS_TV||enKiosco()); }
+function abrirPin(){
+  const tiene=!!(currentUser&&currentUser.pin), aqui=pinUsuario()===currentUser.username;
+  document.getElementById('pnEstado').innerHTML=tiene?(aqui?'Tienes PIN y este teléfono ya lo usa para entrar.':'Tienes PIN, pero este teléfono todavía no lo usa.'):'Todavía no tienes PIN. Es opcional: sirve para entrar más rápido en tu propio teléfono.';
+  document.getElementById('pnUsarAqui').classList.toggle('hidden',!tiene||aqui);
+  document.getElementById('pnQuitar').classList.toggle('hidden',!tiene);
+  ['pnPass','pnPin','pnPin2'].forEach(id=>document.getElementById(id).value='');
+  document.getElementById('pnErr').classList.add('hidden');
+  showModal('modalPin');
+}
+function pinUsarAqui(){ localStorage.setItem(PIN_KEY,currentUser.username); hideModal('modalPin'); showToast('Listo: la próxima vez entras con tu PIN en este teléfono'); }
+async function guardarPin(quitar){
+  const pass=document.getElementById('pnPass').value, pin=document.getElementById('pnPin').value, pin2=document.getElementById('pnPin2').value, err=document.getElementById('pnErr'), fail=m=>{ err.textContent=m; err.classList.remove('hidden'); };
+  err.classList.add('hidden');
+  if(!pass) return fail('Escribe tu contraseña actual');
+  if(!quitar){ if(!/^\d{4}$/.test(pin)) return fail('El PIN son 4 números'); if(pin!==pin2) return fail('Los dos PIN no coinciden'); }
+  try{
+    const r=await rpc('ch_pin_set',{p_token:SESSION.token,p_pass:pass,p_pin:quitar?'':pin});
+    currentUser.pin=!!r.pin; SESSION.user=currentUser; localStorage.setItem(SESS_KEY,JSON.stringify(SESSION));
+    if(r.pin) localStorage.setItem(PIN_KEY,currentUser.username); else if(pinUsuario()===currentUser.username) localStorage.removeItem(PIN_KEY);
+    hideModal('modalPin'); showToast(r.pin?'PIN guardado: la próxima vez entras con él en este teléfono':'PIN quitado: entras con tu contraseña');
+  }catch(e){ fail(esBloqueo(e)?msgBloqueo(e):/CLAVE/.test(e.message)?'La contraseña no es correcta':/PIN_FACIL/.test(e.message)?'Ese PIN es muy fácil de adivinar; usa otro':/PIN_FORMATO/.test(e.message)?'El PIN son 4 números':'No se pudo guardar: '+e.message); }
 }
 // Cerrar sesión le quita a este teléfono los avisos: se pide confirmar (la sesión no vence sola mientras se use la app)
 function pedirSalir(){
@@ -2360,12 +2455,13 @@ async function doLogout(){
   if(SESSION){ try{ await rpc('ch_logout',{p_token:SESSION.token}); }catch(e){} }
   SESSION=null; currentUser=null; localStorage.removeItem(SESS_KEY);
   document.getElementById('loginScreen').style.display='flex';document.getElementById('appScreen').classList.add('hidden');
+  usarPin();
 }
 async function startApp(){
   await loadState();
   setTimeout(()=>jornadaSinTurnoAuto().catch(()=>{}),4000);
   if(['admin','supervisor'].includes(currentUser.rol)) setTimeout(async()=>{ await listarArchivos();
-    if(getConfig().archivoMensual&&Object.keys(candidatosArchivo()).length) archivarMeses(true).catch(e=>console.warn('Archivo mensual:',e.message)); },6000);
+    if(currentUser&&currentUser.rol==='admin'&&getConfig().archivoMensual&&Object.keys(candidatosArchivo()).length) archivarMeses(true).catch(e=>console.warn('Archivo mensual:',e.message)); },6000);
   if(hayBk()){ // cambios que quedaron sin subir la última vez (IndexedDB, o el formato viejo en localStorage)
     try{ const b=await bkGet(); if(b){ applyRemote(merge3(b.base,b.local,_base)); await save(); showToast('Cambios pendientes sincronizados'); } else await bkDel(); }catch(e){}
   }
@@ -2528,6 +2624,7 @@ async function init(){
   if(IS_TV) document.getElementById('tvLoginAviso').classList.remove('hidden');
   DPW.escena('bodega',document.getElementById('loginScreen'));
   pintarMenu();
+  pintarLoginPin();
   if(!IS_TV&&esRegistroURL()) regInicio();
   // Este equipo quedó como pantalla de una línea: vuelve directo al conteo
   if(!IS_TV){ let ls=null; try{ ls=JSON.parse(localStorage.getItem(LA_KEY)||'null'); }catch(e){}
@@ -2587,7 +2684,7 @@ async function lineaEntrar(){
     const r=await rpc('ch_linea_login',{p_key:STATE_KEY,p_linea:_la.linea.id,p_persona:_la.persona.id,p_cedula:ced});
     _la.ses={token:r.token,nombre:r.nombre,linea:r.linea}; try{ localStorage.setItem(LA_KEY,JSON.stringify(_la.ses)); }catch(e){}
     _la.paso='conteo'; await cargarEstadoLA(); iniciarRelojLA();
-  }catch(e){ _la.err=/CEDULA/.test(e.message)?'Cédula incorrecta, o ya no estás en esta línea.':'No se pudo entrar: '+e.message; }
+  }catch(e){ _la.err=esBloqueo(e)?msgBloqueo(e):/CEDULA/.test(e.message)?'Cédula incorrecta, o ya no estás en esta línea.':'No se pudo entrar: '+e.message; }
   _la.ocupado=false; renderLA();
 }
 async function cargarEstadoLA(){
@@ -3213,7 +3310,7 @@ async function opEntrar(){
   try{ const r=await rpc('ch_operador_login',{p_key:STATE_KEY,p_persona:_op.persona.id,p_cedula:ced});
     _op.ses={token:r.token,nombre:r.nombre,persona:r.persona}; try{ localStorage.setItem(OP_KEY,JSON.stringify(_op.ses)); }catch(e){}
     _op.paso='conteo'; await cargarEstadoOP(); iniciarRelojOP();
-  }catch(e){ _op.err=/CEDULA/.test(e.message)?'Cédula incorrecta, o ya no estás en el turno.':'No se pudo entrar: '+e.message; }
+  }catch(e){ _op.err=esBloqueo(e)?msgBloqueo(e):/CEDULA/.test(e.message)?'Cédula incorrecta, o ya no estás en el turno.':'No se pudo entrar: '+e.message; }
   _op.ocupado=false; renderOP();
 }
 async function cargarEstadoOP(){
@@ -3742,7 +3839,8 @@ function abrirSeccion(k){ _insSec=SECCIONES_INS[k]?k:'resumen'; setNav('insights
 const ROL_NOMBRE={admin:'Administrador',supervisor:'Supervisor',responsable:'Responsable de línea',cliente:'Cliente'};
 var _nav='supervisor'; // var: pintarAvisos() la usa antes de esta línea
 function pintarMenu(){
-  if(!window.DPW||!SECCIONES_INS||!CATS) return;   // al arrancar se llama antes de definir las secciones; se repinta enseguida
+  if(!window.DPW||!SECCIONES_INS||!CATS) return;
+  pintarPinBtn();   // al arrancar se llama antes de definir las secciones; se repinta enseguida
   const st=avisosEstado(), interno=!!currentUser&&!esCliente(), key=currentUser?navKey():'', cAct=currentUser&&!esCliente()&&catDe(key);
   const items=[
     // Cliente: su menú corto, sin categorías
@@ -5256,7 +5354,7 @@ async function confirmarMarca(){
     funcionPush({accion:'marca',token:SESSION.token,key:STATE_KEY,marcaId:m.id}).catch(e=>console.warn('Aviso de llegada:',e));
     await cargarMarcas();
   }catch(e){
-    const msg=/CEDULA/.test(e.message)?'Cédula incorrecta':/SECUENCIA/.test(e.message)?'Ese marcaje no corresponde ahora. Avisa al supervisor.':/SESION/.test(e.message)?'La sesión de la tablet venció: el administrador debe volver a entrar':'No se pudo marcar: '+e.message;
+    const msg=esBloqueo(e)?msgBloqueo(e):/CEDULA/.test(e.message)?'Cédula incorrecta':/SECUENCIA/.test(e.message)?'Ese marcaje no corresponde ahora. Avisa al supervisor.':/SESION/.test(e.message)?'La sesión de la tablet venció: el administrador debe volver a entrar':'No se pudo marcar: '+e.message;
     err.textContent=msg; err.classList.remove('hidden'); if(/SECUENCIA/.test(e.message)) cargarMarcas();
   }finally{ btn.disabled=false; }
 }
