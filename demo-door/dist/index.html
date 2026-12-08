@@ -913,6 +913,17 @@ body.con-sel .toast{bottom:96px}
 .asig-btn.bloq{opacity:.75;border-style:dashed}.asig-btn.bloq small{color:var(--red-t,var(--red));font-weight:700}
 .ficha-tbl td.n,.ficha-tbl th.n{text-align:right}.ficha-tarea{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--border);font-size:.88rem}
 .lnk-ficha{background:none;border:0;padding:0;color:var(--accent);font:inherit;font-weight:600;cursor:pointer;text-align:left}
+.po-ttl{font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;color:var(--mid)}
+.po-b{border:1.5px solid var(--border);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.po-b b{font-size:.8rem}
+.po-t{width:100%;border-collapse:collapse;font-size:.76rem}
+.po-t th{text-align:left;font-size:.64rem;text-transform:uppercase;letter-spacing:.05em;color:var(--mid);padding:4px 6px;border-bottom:1px solid var(--border)}
+.po-t td{padding:6px;border-bottom:1px solid var(--border);vertical-align:top}
+.po-t td.n{font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:1.05rem;text-align:center;white-space:nowrap}
+.po-t tr.tot td{font-weight:800;border-bottom:none}
+.po-vel{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
+.po-vel label{font-size:.66rem;color:var(--mid)}
+.po-vel input{width:100%}
 </style>
 
 <style id="door-marca">
@@ -1506,6 +1517,18 @@ body.en-kiosco .door-demo-tag{display:none}
         <div class="chip" data-jornada="media" onclick="selectDimJornada(this)">Media</div>
       </div>
     </div>
+    <hr>
+    <div class="po-ttl">Qué viene ese día</div>
+    <div class="li-sub">Pon la producción, las descargas y los cargues. La app calcula cuántas personas necesitas y por qué, con todo compartido entre producción, entradas y salidas.</div>
+    <div class="chip-wrap" id="poTipos"></div>
+    <div id="poProd" style="display:flex;flex-direction:column;gap:6px"></div>
+    <div class="field-row">
+      <div class="field"><label for="poSiders">Siders a descargar</label><input type="number" min="0" id="poSiders" oninput="leerPo()"></div>
+      <div class="field"><label for="poFurgones">Furgones a descargar</label><input type="number" min="0" id="poFurgones" oninput="leerPo()"></div>
+      <div class="field"><label for="poCargues">Contenedores a cargar</label><input type="number" min="0" id="poCargues" oninput="leerPo()"></div>
+    </div>
+    <div id="poRes"></div>
+    <details id="poVel"><summary class="li-sub" style="cursor:pointer">Velocidades y supuestos del cálculo</summary><div id="poVelBody" style="margin-top:6px"></div></details>
     <hr>
     <div style="font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;color:var(--mid)">Tareas del Turno</div>
     <div id="dimTareasList" style="display:flex;flex-direction:column;gap:7px"></div>
@@ -3981,7 +4004,7 @@ function initDimensionador(){
   document.getElementById('dimTareasList').innerHTML='';
   _dimPers=new Map(); _dimCargo='operador'; document.getElementById('dimBuscar').value=''; document.getElementById('dimRef').classList.add('hidden');
   document.getElementById('dimSobreHasta').value=''; document.getElementById('dimSobreMotivo').value='';
-  pintarDimPersonal(); cargarPersonal().then(()=>{ copiarTurnoAnterior(); pintarDimPersonal(); });
+  initPo(); pintarDimPersonal(); cargarPersonal().then(()=>{ copiarTurnoAnterior(); pintarDimPersonal(); });
   document.getElementById('dimResumen').textContent='Agrega tareas para ver el dimensionamiento';
   document.getElementById('dimColabWarn').classList.add('hidden');
   // Reset jornada
@@ -9448,7 +9471,7 @@ async function quickStartEspecial(tipo){
 function selectDimJornada(el){
   document.querySelectorAll('#dimJornadaChips .chip').forEach(c=>c.classList.remove('selected'));
   el.classList.add('selected');
-  updateDimResumen();
+  updateDimResumen(); pintarPoRes();
 }
 function getDimJornada(){
   const sel=document.querySelector('#dimJornadaChips .chip.selected');
@@ -9583,13 +9606,129 @@ function vaciarPlan(){ document.getElementById('dimTareasList').innerHTML=''; _d
 function agregarDimPersona(pid){ const p=(_personal||[]).find(x=>x.id===pid); if(!p) return;
   _dimPers.set(pid,{pid,nombre:p.nombre,cargo:CARGO_DE[p.puesto_def]||'operador',tareaRow:''}); pintarDimPersonal(); }
 
+// ═══ Planificar por operación: producción + entradas + salidas comparten una sola plantilla de personal ═══
+// Velocidades del Diseño Operativo CNP (editables en «Velocidades y supuestos»); maquila según operación real.
+const PLAN_OP_DEF={p6:16,p12:10,pBot:4,f12:1.3,palSider:40,palFurgon:20,palCargue:20,hCargue:2,vSider:72,vFurgon:36,vRampa:36,vReach:20,vEstrechar:36,vPasillo:45,eqReach:1};
+const PO_CAMPOS=[['p6','6 pack: paletas por persona al día'],['p12','12 pack: paletas por persona al día'],['pBot','Botella: paletas por persona al día'],['f12','12 pack: paletas de 108 cajas por paleta producida'],
+  ['palSider','Paletas por sider'],['palFurgon','Paletas por furgón'],['palCargue','Paletas por contenedor de salida'],['hCargue','Horas de operador por cargue (picking, cargue y sellado)'],
+  ['vSider','Descarga de sider, 4 horquillas (pal/h)'],['vFurgon','Descarga de furgón, montacargas (pal/h)'],['vRampa','Rampa → racks (pal/h)'],['vReach','Reach: ubicar o surtir (pal/h)'],
+  ['vEstrechar','Estrechar y llevar a salida (pal/h)'],['vPasillo','Pasillo de 3,20 m, todo combinado (pal/h)'],['eqReach','Reach trucks disponibles']];
+const PO_TIPOS={'6':['6 pack','p6'],'12':['12 pack','p12'],bot:['Botella','pBot']};
+const PO_META={'6':80,'12':60,bot:20};
+const velPo=()=>({...PLAN_OP_DEF,...(getConfig().planOp||{})});
+const r1=x=>(Math.round(x*10)/10).toString().replace('.',',');
+const poServicio=b=>/MSL/i.test(b);
+function calcPlanOp(o,V,H){
+  V={...PLAN_OP_DEF,...(V||{})}; H=H||8; const n=x=>Math.max(0,+x||0), F=[], A=[];
+  const add=(flujo,puesto,g,horas,porque)=>F.push({flujo,puesto,g,horas,porque});
+  let linea=0,ag=0,hReach=0,hOp=0,pasillo=0,minOp=0,opsCargue=0;
+  Object.entries(o.prod||{}).forEach(([b,p])=>{ const t=PO_TIPOS[p.tipo], P=n(p.pal); if(!t||!P) return; const v=n(V[t[1]])||1, pers=Math.ceil(P/v);
+    linea+=pers; add(b,'Personal de producción · '+t[0],'linea',pers*H,`${P} paletas ÷ ${r1(v)} por persona = ${pers}`);
+    const serv=p.serv!=null?p.serv:poServicio(b);
+    if(serv){ add(b,'Movimientos rack → bus → salida','-',0,'Los hace el personal del servicio; no suma operadores'); return; }
+    const f=p.tipo==='12'?n(V.f12)||1:1, surt=P*f, hR=surt/V.vReach; hReach+=hR;
+    add(b,'Reach: surtido rack → zona de bus','reach',hR,`${Math.round(surt)} paletas a ${V.vReach}/h`+(f!==1?` (${r1(f)} paletas de 108 cajas por cada una de 140)`:''));
+    const hE=P/V.vEstrechar; hOp+=hE; pasillo+=P; add(b,'Operador: estrechar y llevar a zona de salida','op',hE,`${P} paletas a ${V.vEstrechar}/h`);
+    ag+=1; add(b,'Ayudante general: liberar zona de producción','ag',H,'Mantiene libre la zona mientras corre la producción (o un 2.º operador en su lugar)'); });
+  const S=n(o.siders), Fu=n(o.furgones), pe=S*V.palSider+Fu*V.palFurgon;
+  if(S){ const h=S*V.palSider/V.vSider; hOp+=h; add('Entradas','Operador doble horquilla: descarga de siders afuera','op',h,`${S} sider${S===1?'':'s'} × ${V.palSider} paletas a ${V.vSider}/h`); }
+  if(Fu){ const h=Fu*V.palFurgon/V.vFurgon; hOp+=h; add('Entradas','Operador montacargas convencional: descarga de furgón','op',h,`${Fu} furgón${Fu===1?'':'es'} × ${V.palFurgon} paletas a ${V.vFurgon}/h`); }
+  if(pe){ const h=pe/V.vRampa, hR=pe/V.vReach; hOp+=h; hReach+=hR; pasillo+=pe; minOp=Math.max(minOp,2);
+    add('Entradas','Operador: rampa → racks','op',h,`${pe} paletas a ${V.vRampa}/h por el pasillo de 3,20 m`);
+    add('Entradas','Reach: ubicar en rack','reach',hR,`${pe} paletas a ${V.vReach}/h`); }
+  const C=n(o.cargues);
+  if(C){ const h=C*V.hCargue; hOp+=h; opsCargue=Math.ceil(h/H); minOp=Math.max(minOp,opsCargue); pasillo+=C*V.palCargue;
+    const agC=Math.ceil(opsCargue/2); ag+=agC;
+    add('Salidas','Operador de cargue','op',h,`${C} cargue${C===1?'':'s'} × ${r1(V.hCargue)} h = ${r1(h)} h → ${opsCargue} operador${opsCargue===1?'':'es'}`);
+    add('Salidas','Ayudante general de cargue','ag',agC*H,`Un ayudante atiende 2 contenedores a la vez con 2 operadores`+(C===1?'; con 1 solo cargue lo puede hacer el supervisor':'')); }
+  const nReach=hReach?Math.ceil(hReach/H):0, nOp=hOp?Math.max(Math.ceil(hOp/H),minOp):0;
+  if(hReach>n(V.eqReach)*H) A.push(`El reach necesita ${r1(hReach)} h y hay ${n(V.eqReach)} equipo${n(V.eqReach)===1?'':'s'}: ${r1(hReach-n(V.eqReach)*H)} h de sobretiempo o un reach más. Del diseño: el 6 pack puede ir directo a producción sin pasar por racks.`);
+  const hP=pasillo/V.vPasillo;
+  if(hP>H) A.push(`Por el pasillo de 3,20 m pasan ${Math.round(pasillo)} paletas: ${r1(hP)} h a ${V.vPasillo}/h combinadas y no caben en ${H} h. Escalona entradas y salidas o pasa parte a sobretiempo.`);
+  else if(hP>H*.75) A.push(`El pasillo de 3,20 m va al ${Math.round(hP/H*100)} %: ${Math.round(pasillo)} paletas a ${V.vPasillo}/h. Da prioridad a la operación que tenga hora de puerto y marca las zonas de cruce.`);
+  if(S) A.push(`Cada sider baja a ${V.vSider}/h y el reach ubica a ${V.vReach}/h: unas ${Math.round(V.palSider*(1-V.vReach/V.vSider))} paletas esperan en rampa por sider. Descarga en bloques y deja un buffer de 12 a 16 paletas.`);
+  if(minOp>Math.ceil(hOp/H)&&hOp) A.push(`Las horas de operador caben en ${Math.ceil(hOp/H)}, pero se piden ${minOp}: ${pe?'en la entrada uno descarga afuera y otro lleva a racks a la vez':''}${pe&&opsCargue>1?'; ':''}${opsCargue>1?'los cargues usan '+opsCargue+' operadores':''}.`);
+  return {F,A,H,tot:{linea,reach:nReach,op:nOp,ag,total:linea+nReach+nOp+ag},hReach,hOp,pasillo};
+}
+let _po={prod:{},siders:0,furgones:0,cargues:0};
+const poVacio=()=>({prod:{},siders:0,furgones:0,cargues:0});
+const poTiene=o=>Object.values(o.prod||{}).some(p=>p.tipo&&+p.pal>0)||+o.siders>0||+o.furgones>0||+o.cargues>0;
+function initPo(o){ _po=JSON.parse(JSON.stringify(o||poVacio())); ['siders','furgones','cargues'].forEach(k=>{ const el=document.getElementById('po'+k[0].toUpperCase()+k.slice(1)); if(el) el.value=+_po[k]||''; }); pintarPo(); }
+function leerPo(){ ['siders','furgones','cargues'].forEach(k=>{ _po[k]=Math.max(0,parseInt(document.getElementById('po'+k[0].toUpperCase()+k.slice(1)).value)||0); }); pintarPoRes(); }
+function poTipo(b,t){ const p=_po.prod[b]||(_po.prod[b]={tipo:'',pal:0,serv:poServicio(b)}); p.tipo=p.tipo===t?'':t; p.pal=p.tipo?PO_META[t]:0; pintarPo(); }
+function poPal(b,v){ const p=_po.prod[b]; if(p){ p.pal=Math.max(0,parseInt(v)||0); pintarPoRes(); } }
+function poServ(b){ const p=_po.prod[b]; if(p){ p.serv=!p.serv; pintarPo(); } }
+function pintarPo(){
+  const el=document.getElementById('poProd'); if(!el) return;
+  const tipos=getConfig().diasTipo||[];
+  document.getElementById('poTipos').innerHTML=tipos.map((d,i)=>`<div class="chip" onclick="initPo(getConfig().diasTipo[${i}].o)">${esc(d.n)}</div>`).join('')+
+    `<button type="button" class="btn btn-ghost btn-sm" onclick="guardarDiaTipo()">Guardar como día tipo</button>`+(tipos.length?`<button type="button" class="btn btn-ghost btn-sm" onclick="quitarDiaTipo()">Quitar un día tipo</button>`:'');
+  el.innerHTML=(getConfig().bodegas||[]).map(b=>{ const p=_po.prod[b]||{tipo:'',pal:0,serv:poServicio(b)}, bq=esc(b).replace(/'/g,'&#39;');
+    return `<div class="po-b" data-b="${esc(b)}"><b>Producción en ${esc(b)}</b><div class="chip-wrap">${Object.entries(PO_TIPOS).map(([k,t])=>`<div class="chip${p.tipo===k?' selected':''}" onclick="poTipo('${bq}','${k}')">${t[0]}</div>`).join('')}</div>`+
+      (p.tipo?`<div class="field-row"><div class="field"><label>Paletas meta</label><input type="number" min="0" value="${+p.pal||''}" oninput="poPal('${bq}',this.value)"></div>
+        <div class="field"><label>Movimientos rack → bus → salida</label><div class="chip-wrap"><div class="chip${p.serv?' selected':''}" onclick="poServ('${bq}')">${p.serv?'Los hace el servicio':'Los hace bodega'}</div></div></div></div>`:'<div class="li-sub">Sin producción. Un solo tipo por día.</div>')+`</div>`; }).join('');
+  const V=velPo(), adm=currentUser&&currentUser.rol==='admin';
+  document.getElementById('poVelBody').innerHTML=`<div class="po-vel">${PO_CAMPOS.map(([k,t])=>`<div><label for="pv_${k}">${t}</label><input type="number" min="0" step="any" id="pv_${k}" value="${V[k]}"${adm?'':' disabled'}></div>`).join('')}</div>`+
+    (adm?`<button type="button" class="btn btn-ghost btn-sm" style="margin-top:6px" onclick="guardarVelPo()">Guardar velocidades</button>`:'<div class="li-sub">Solo el administrador las cambia.</div>');
+  pintarPoRes();
+}
+function pintarPoRes(){
+  const el=document.getElementById('poRes'); if(!el) return;
+  if(!poTiene(_po)){ el.innerHTML=''; return; }
+  const R=calcPlanOp(_po,velPo(),horasJornada(getDimJornada(),document.getElementById('dimFecha').value)), t=R.tot;
+  const det=g=>R.F.filter(f=>f.g===g).map(f=>`${esc(f.flujo)} · ${esc(f.puesto)}: ${f.g==='linea'||f.g==='ag'?'':r1(f.horas)+' h · '}${esc(f.porque)}`).join('<br>');
+  const fila=(nom,nn,g,extra)=>nn?`<tr><td><b>${nom}</b>${extra?'<br><span class="li-sub">'+extra+'</span>':''}<div class="li-sub">${det(g)}</div></td><td class="n">${nn}</td></tr>`:'';
+  const serv=R.F.filter(f=>f.g==='-').map(f=>`<div class="li-sub">${esc(f.flujo)}: ${esc(f.puesto)}. ${esc(f.porque)}.</div>`).join('');
+  el.innerHTML=`<table class="po-t"><thead><tr><th>Puesto y por qué</th><th>Personas</th></tr></thead><tbody>
+    ${fila('Personal de producción',t.linea,'linea','Se convoca en Disponibilidad con la posición de línea')}
+    ${fila('Operador de reach',t.reach,'reach',`${r1(R.hReach)} h de reach en jornadas de ${R.H} h`)}
+    ${fila('Operadores de montacargas y transpaleta',t.op,'op',`${r1(R.hOp)} h repartidas en operativa mixta (el mismo operador descarga, mueve y carga) · todos certificados`)}
+    ${fila('Ayudantes generales',t.ag,'ag','')}
+    <tr class="tot"><td>Total</td><td class="n">${t.total}</td></tr></tbody></table>${serv}
+    ${R.A.map(a=>`<div class="warn-box" style="margin-top:6px">${esc(a)}</div>`).join('')}
+    ${t.reach+t.op+t.ag?`<button type="button" class="btn btn-indigo btn-full" style="margin-top:8px" onclick="proponerPo()">Proponer personas (${t.reach+t.op} operador${t.reach+t.op===1?'':'es'} y ${t.ag} ayudante${t.ag===1?'':'s'})</button>`:''}`;
+}
+// Elige por nombre: primero quien marcó que está disponible ese día; los operadores con licencia de montacargas vigente
+async function proponerPo(){
+  const fecha=document.getElementById('dimFecha').value||fechaManana(), R=calcPlanOp(_po,velPo(),horasJornada(getDimJornada(),fecha));
+  let disp=[]; try{ disp=await rpc('ch_disponibilidad_tablero',{p_token:SESSION.token,p_key:STATE_KEY,p_fecha:fecha})||[]; }catch(e){}
+  const dsp=Object.fromEntries(disp.map(p=>[p.id,p.disponible])), hs=Object.fromEntries(disp.map(p=>[p.id,+p.horas||0]));
+  const orden=(a,b)=>(dsp[b.id]===true)-(dsp[a.id]===true)||(hs[a.id]||0)-(hs[b.id]||0)||a.nombre.localeCompare(b.nombre);
+  const P=personalTurno().filter(p=>dsp[p.id]!==false&&!_dimPers.has(p.id));
+  const ya=c=>[..._dimPers.values()].filter(x=>x.cargo===c).length, falta=[];
+  const okLic=p=>{ const e=estadoCert(p.id,'licencia_montacargas',fecha).e; return e==='ok'||e==='vence'; };
+  const llenar=(c,nn,filtro)=>{ const L=P.filter(p=>(CARGO_DE[p.puesto_def]||'operador')===c&&!_dimPers.has(p.id)&&filtro(p)).sort(orden); let k=Math.max(0,nn-ya(c));
+    L.slice(0,k).forEach(p=>_dimPers.set(p.id,{pid:p.id,nombre:p.nombre,cargo:c,tareaRow:''})); if(L.length<k) falta.push(`${k-L.length} ${c==='ag'?'ayudante'+(k-L.length===1?'':'s'):'operador'+(k-L.length===1?'':'es')+' certificado'+(k-L.length===1?'':'s')}`); };
+  llenar('operador',R.tot.reach+R.tot.op,okLic); llenar('ag',R.tot.ag,()=>true);
+  pintarDimPersonal();
+  const uno=falta.length===1&&/^1 /.test(falta[0]);
+  showToast(falta.length?(uno?'Falta ':'Faltan ')+falta.join(' y ')+(uno?' disponible':' disponibles')+'. Convócalos en Disponibilidad.':'Personas propuestas. Revisa y ajusta antes de guardar.',falta.length?'error':undefined);
+}
+async function guardarDiaTipo(){
+  if(!poTiene(_po)){ showToast('Primero pon la producción, las descargas o los cargues','error'); return; }
+  const n=(prompt('Nombre del día tipo (ej. 12 pack CLP con 2 cargues)')||'').trim().slice(0,40); if(!n) return;
+  const c=getConfig(), L=(c.diasTipo||[]).filter(d=>d.n!==n); L.push({n,o:JSON.parse(JSON.stringify(_po))}); c.diasTipo=L.slice(-12); S.config=c; await save(); pintarPo(); showToast('Día tipo guardado');
+}
+async function quitarDiaTipo(){
+  const c=getConfig(), L=c.diasTipo||[]; const n=(prompt('Escribe el nombre del día tipo a quitar:\n'+L.map(d=>'· '+d.n).join('\n'))||'').trim(); if(!n) return;
+  if(!L.some(d=>d.n===n)){ showToast('No hay un día tipo con ese nombre','error'); return; }
+  c.diasTipo=L.filter(d=>d.n!==n); S.config=c; await save(); pintarPo();
+}
+async function guardarVelPo(){
+  if(!currentUser||currentUser.rol!=='admin') return;
+  const c=getConfig(), v={}; PO_CAMPOS.forEach(([k])=>{ const x=parseFloat(document.getElementById('pv_'+k).value); v[k]=x>0?x:PLAN_OP_DEF[k]; }); c.planOp=v; S.config=c; await save(); pintarPoRes(); showToast('Velocidades guardadas');
+}
+const resumenPo=op=>{ const t=op.tot, o=op.o, P=Object.entries(o.prod||{}).filter(([,p])=>p.tipo&&+p.pal>0).map(([b,p])=>`${PO_TIPOS[p.tipo][0]} ${p.pal} pal. en ${b}`);
+  if(+o.siders) P.push(o.siders+' sider'+(o.siders==1?'':'s')); if(+o.furgones) P.push(o.furgones+' furgón'+(o.furgones==1?'':'es')); if(+o.cargues) P.push(o.cargues+' cargue'+(o.cargues==1?'':'s'));
+  return P.join(' · ')+` → ${t.linea?t.linea+' de producción, ':''}${t.reach?t.reach+' reach, ':''}${t.op?t.op+' operador'+(t.op===1?'':'es')+', ':''}${t.ag} ayudante${t.ag===1?'':'s'}`; };
+
 async function guardarPlan(){
   const fecha=document.getElementById('dimFecha').value;
   const hora=document.getElementById('dimHora').value;
   const jornada=getDimJornada();
   const tareas=getDimTareas();
   if(!fecha){alert('Selecciona una fecha');return;}
-  if(!tareas.length&&!_dimPers.size){alert('Agrega al menos una tarea o una persona');return;}
+  if(!tareas.length&&!_dimPers.size&&!poTiene(_po)){alert('Agrega al menos una tarea, una persona o la operación del día');return;}
   const personas=[..._dimPers.values()].map(x=>({pid:x.pid,nombre:x.nombre,cargo:x.cargo,tareaRow:x.tareaRow||'',estado:'planificado'}));
   const sh=document.getElementById('dimSobreHasta').value, finJ=getConfig().horaFin||'17:00';
   if(sh&&sh<=finJ){ alert('El sobretiempo debe terminar después de las '+finJ+' (fin de la jornada)'); return; }
@@ -9604,6 +9743,7 @@ async function guardarPlan(){
     horasProd:colabs.length*hpPP, hpPorPersona:hpPP,
     totalHNecesarias:totalH,
     personasNecesarias:hpPP>0?Math.ceil(totalH/hpPP):0, creadoPor:quien(),
+    operacion:poTiene(_po)?{o:JSON.parse(JSON.stringify(_po)),tot:calcPlanOp(_po,velPo(),hpPP).tot}:null,
     estado:'programado', creadoEn:Date.now(),
   };
   if(!S.turnosProgramados) S.turnosProgramados=[];
@@ -9749,11 +9889,12 @@ function renderTurnosProgramados(){
           <div style="font-size:.7rem;color:rgba(255,255,255,.75);margin-top:2px">${p.jornada==='media'?'Media Jornada':'Jornada Completa'} · ${p.tareas.length} tarea(s)${p.sobre?' · sobretiempo hasta las '+p.sobre.hasta:''}</div>
         </div>
         <div style="text-align:right">
-          <div style="font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:1.1rem;color:#fff">${(p.personas||[]).length||p.personasNecesarias} pers.</div>
+          <div style="font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:1.1rem;color:#fff">${(p.personas||[]).length||p.personasNecesarias||(p.operacion?p.operacion.tot.total:0)} pers.</div>
           <div style="font-size:.68rem;color:rgba(255,255,255,.7)">${p.totalHNecesarias.toFixed(1)}h necesarias</div>
         </div>
       </div>
       <div style="padding:10px 14px;display:flex;flex-direction:column;gap:7px">
+        ${p.operacion?`<div class="li-sub" style="font-size:.76rem"><b>Operación:</b> ${esc(resumenPo(p.operacion))}</div>`:''}
         ${p.tareas.map(t=>{
           const cli=S.clientes.find(c=>c.id===t.clienteId);
           return `<div style="display:flex;align-items:center;justify-content:space-between;font-size:.78rem;padding:4px 0;border-bottom:1px solid var(--border)">
