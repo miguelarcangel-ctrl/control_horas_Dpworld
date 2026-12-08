@@ -127,7 +127,7 @@ async function newPage(browser, opts = {}) {
   // 8) Excel
   await page.evaluate(() => exportExcel(null));
   const x = await page.evaluate(() => window.__xlsx.w.s.map(s => s[0] + ':' + s[1].length));
-  ok(x.length === 13, 'Excel con 13 hojas: ' + x.join(', '));
+  ok(x.length === 14, 'Excel con 14 hojas (T14: causas sin registrar): ' + x.join(', '));
   const rp = await page.evaluate(async () => {
     const r = {}; _rep = { id: 'asisGeneral', desde: '', hasta: '' };
     // T7: «Reportes» es una sola fila del menú; dentro, el catálogo por bloques con cada reporte (sin selector repetido)
@@ -463,7 +463,7 @@ async function newPage(browser, opts = {}) {
     const r = { tarjeta: document.querySelectorAll('#avisosApp .aviso-card').length > 0 };
     const pid = _avisosApp.find(a => a.data && a.data.accion === 'libre').data.pid;
     _avisosApp = _avisosApp.filter(a => !(a.data && a.data.accion === 'libre' && a.data.pid !== pid)); pintarAvisosApp();
-    tocarAviso(_avisosVista.findIndex(v => v.data.accion === 'libre')); r.asignar = !document.getElementById('modalAsignar').classList.contains('hidden') && _sel.has(pid) && _sel.size === 1;
+    tocarAviso(_avisosVista.findIndex(v => v.data.accion === 'libre')); r.causa = !document.getElementById('modalCausaLibre').classList.contains('hidden'); await elegirCausaLibre('SIN'); r.asignar = r.causa && !document.getElementById('modalAsignar').classList.contains('hidden') && _sel.has(pid) && _sel.size === 1;
     hideModal('modalAsignar'); limpiarSel();
     // Notificación tocada con la app abierta: el service worker manda un mensaje
     S.historial.push({ id: 'pendX', tareaId: 't1', tarea: 'Descargue contenedor', cliente: 'CERNAC', colaboradores: [S.turno.equipo[0]], inicio: Date.now() - 3600000, fin: Date.now(), durH: 1, cant: 0, cantPend: true, prod: 20, unidad: 'pallet' });
@@ -478,7 +478,7 @@ async function newPage(browser, opts = {}) {
     return r; });
   ok(acc.tarjeta, 'aviso: aparece como tarjeta en la app');
   const grp = await page.evaluate(() => { _avisosApp = S.turno.equipo.map(c => ({ key: 'libre|' + c.id + '|0', titulo: 'Sin tarea asignada', cuerpo: '', data: { accion: 'libre', pid: c.id, desde: 0 } })); pintarAvisosApp();
-    const n = document.querySelectorAll('#avisosApp .aviso-card').length; tocarAviso(0); const r = { n, sel: _sel.size, quedan: _avisosApp.length }; hideModal('modalAsignar'); limpiarSel(); return r; });
+    const n = document.querySelectorAll('#avisosApp .aviso-card').length; tocarAviso(0); elegirCausaLibre('SIN'); const r = { n, sel: _sel.size, quedan: _avisosApp.length }; hideModal('modalAsignar'); limpiarSel(); return r; });
   ok(grp.n === 1 && grp.sel === 3 && grp.quedan === 0, 'aviso: varias personas sin tarea en una sola tarjeta que las asigna juntas');
   ok(acc.asignar, 'aviso «sin tarea»: al tocarlo abre Asignar con esa persona');
   ok(acc.cantidad, 'notificación «cantidades pendientes»: al tocarla abre la cantidad');
@@ -486,8 +486,8 @@ async function newPage(browser, opts = {}) {
   ok(await page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())), 'app instalable: service worker registrado');
   ok(await page.evaluate(async () => (await (await fetch('manifest.webmanifest')).json()).icons.length >= 2), 'app instalable: manifest con íconos');
   await page.evaluate(() => exportExcel(null));
-  const x2 = await page.evaluate(() => window.__xlsx.w.s.slice(-13).map(s => s[1][0]));
-  ok(x2[0].includes('Tipo de tiempo') && x2[1].includes('Horas sin registrar') && x2[4].includes('% productivo'), 'Excel: columnas de tiempos y nombre en Excel');
+  const x2 = await page.evaluate(() => window.__xlsx.w.s.slice(-14).map(s => s[1][0]));
+  ok(x2[0].includes('Tipo de tiempo') && x2[1].includes('Horas sin registrar') && x2.some((h, i) => i > 1 && h.includes('% productivo')), 'Excel: columnas de tiempos y nombre en Excel');
 
   // Marcajes de apoyo para las pruebas de líneas (personas temporales que se quitan al terminar)
   await page.evaluate(() => {
@@ -594,7 +594,7 @@ async function newPage(browser, opts = {}) {
     r.cierre = l.estado === 'cerrada' && l.fin > 0;
     exportExcel(null);
     const hojas = ['Líneas de producción', 'Cuadrilla de línea'].map(n => window.__xlsx.w.s.find(x => x[0] === n)), lr = hojas[0][1].find(x => /^[A-Z]+ · Inserto botella$/.test(x[1]));
-    const det = window.__xlsx.w.s.slice(-13)[0][1]; const cols = det[0];
+    const det = window.__xlsx.w.s.slice(-14)[0][1]; const cols = det[0];
     const lh = hojas[0][1][0], cu = hojas[1];
     r.excel = lr && lr[lh.indexOf('Pallets')] === 3 && lr[lh.indexOf('Personas')] === 4 && !lh.includes('Paletizan') && Math.abs(lr[lh.indexOf('Horas operadores de apoyo')] - 2) < 0.05 && cu[0] === 'Cuadrilla de línea' && cu[1].length === 5 && det.some(x => x[cols.indexOf('Apoyo a línea')] === 'Inserto botella');
     r.insights = /Horas operadores/.test(buildLineasSection());
@@ -1759,7 +1759,7 @@ async function newPage(browser, opts = {}) {
     prepCerrarTurno();
     const box = document.getElementById('cTurnoSalidas').textContent;
     r.aviso = /1 persona no ha marcado su salida/.test(box) && /Carla Cierre/.test(box) && !/Cesar/.test(box) && /Salida por cierre de turno sin marcaje/.test(box);
-    document.getElementById('justCausa').value = 'otro';
+    causaCierreTodos('OTR');
     await confirmarCierreTurno(); r.pideConfirmar = !!S.turno && /Confirma que se retiran/.test(alerta);
     document.getElementById('cTurnoRetiro').checked = true; await confirmarCierreTurno();
     const sal = SRV.marcas.find(m => m.persona_id === 'tmp_c1' && m.tipo === 'salida');
@@ -2189,6 +2189,59 @@ async function newPage(browser, opts = {}) {
   ok(cpend.cierra, 'Cierre automático: al poner la cantidad, el turno se cierra solo');
   ok(ca.errors.length === 0, 'Cierre automático sin errores JS (' + ca.errors.join(' | ') + ')');
   await ca.ctx.close();
+
+  // T14 · Causa del tiempo sin registrar
+  {
+    const cl = await newPage(browser);
+    cl.page.on('dialog', d => d.accept());
+    await cl.page.goto(BASE); await cl.page.waitForTimeout(400);
+    await cl.page.fill('#loginUser', 'admin'); await cl.page.fill('#loginPass', 'secreto1'); await cl.page.click('#loginBtn'); await cl.page.waitForTimeout(1500);
+    const a = await cl.page.evaluate(async () => {
+      const r = {}; S.tareasActivas = []; await save();
+      // aviso «Sin tarea» → causa en un toque → Asignar tarea
+      manejarAviso({ accion: 'libre', pids: ['c1', 'c2'] }); await new Promise(x => setTimeout(x, 200));
+      r.modal = !document.getElementById('modalCausaLibre').classList.contains('hidden') && document.querySelectorAll('#clChips .chip').length === CAUSAS_LIBRE.length;
+      await elegirCausaLibre('ESP'); await new Promise(x => setTimeout(x, 300));
+      const e1 = (S.turno.causasLibre || []).find(x => x[0] === 'c1');
+      r.anota = !!e1 && e1[2] === 'ESP' && e1[1] >= 55 && (S.turno.causasLibre || []).some(x => x[0] === 'c2' && x[2] === 'ESP');
+      r.asignar = !document.getElementById('modalAsignar').classList.contains('hidden') && _sel.has('c1') && _sel.has('c2');
+      hideModal('modalAsignar'); limpiarSel();
+      // tope de 1 KB por turno
+      const tt = { causasLibre: [] }; for (let i = 0; i < 120; i++) anotarCausaLibre(tt, 'persona' + i, 10 + i, CAUSAS_LIBRE[i % 7][0]);
+      r.tope = JSON.stringify(tt.causasLibre).length <= 1024 && tt.causasLibre.length > 20 && !tt.causasLibre.some(x => x[1] === 10);
+      // cierre: cada persona con tiempo sin causa la elige; sin elegir no cierra
+      S.turno.equipo.forEach(c => { c.marcas = []; });
+      prepCerrarTurno(); await new Promise(x => setTimeout(x, 300));
+      const filas = [...document.querySelectorAll('#clCierre .cl-fila[data-pid]')].map(f => f.dataset.pid);
+      const kc = calcTurno({ ...S.turno, fin: Date.now() }, S.historial, [], Date.now()), L1 = (_clCierre._L || []).find(x => x.c.id === 'c1');
+      r.filas = filas.includes('c3') && !!L1 && L1.min === Math.round(kc.per.c1.libre * 60) - minCausados(S.turno, 'c1') && minCausados(S.turno, 'c1') >= 55 && !!document.querySelector('#clCierre .cl-todos') && document.getElementById('justWrap').style.display === 'flex';
+      const n0 = S.turnosHistorial.length; await confirmarCierreTurno(); r.bloquea = S.turnosHistorial.length === n0 && !!S.turno;
+      causaCierreTodos('EQP'); causaCierre('c3', 'SIN');
+      r.marcados = document.querySelectorAll('#clCierre .chip.selected').length >= 2;
+      await confirmarCierreTurno(); await new Promise(x => setTimeout(x, 300));
+      const t = S.turnosHistorial[S.turnosHistorial.length - 1];
+      r.cierra = !S.turno && t.causasLibre.some(x => x[0] === 'c1' && x[2] === 'ESP') && !t.causasLibre.some(x => x[0] === 'c3') && JSON.stringify(t.causasLibre).length <= 1024;
+      // Pareto: todas las horas sin registrar tienen causa o «Sin causa»
+      const k = engTurnoCerrado(t), libres = Object.values(k.per).reduce((x, p) => x + Math.round(p.libre * 60), 0);
+      const R = construirReportes(t.id), P = R.find(x => x.id === 'causasLibre').filas, cuerpo = P.slice(1).filter(f => f[0] !== 'TOTAL');
+      r.pareto = cuerpo.length >= 2 && cuerpo.some(f => f[0] === 'Sin causa') && cuerpo.some(f => f[0] === 'Espera de carga o contenedor') && Math.abs(cuerpo.reduce((x, f) => x + f[1], 0) - libres / 60) < 0.05
+        && cuerpo.every((f, i) => i === 0 || f[1] <= cuerpo[i - 1][1]) && cuerpo[cuerpo.length - 1][3] === 100;
+      // turno viejo con causa única: sus horas van a esa causa
+      const v = { causasLibre: undefined, justCausa: 'paro_equipo' }, cv = causasDeTurno(v, { per: { a: { c: { id: 'a' }, libre: 1 } } });
+      r.viejo = cv.EQP && cv.EQP.min === 60;
+      _rep = { id: 'causasLibre', desde: fechaMenos(hoyStr(), 29), hasta: hoyStr() }; irTab('rep:causasLibre'); await new Promise(x => setTimeout(x, 500));
+      r.vista = document.querySelectorAll('#repBox .pareto .pa-fila').length >= 2 && /Tiempo sin registrar por causa/.test(document.getElementById('repBox').textContent);
+      return r; });
+    ok(a.modal && a.anota && a.asignar, 'T14 · al atender «Sin tarea» se pide la causa en un toque y sigue a Asignar tarea');
+    ok(a.tope, 'T14 · la causa se guarda como [persona, minutos, código] con tope de 1 KB por turno');
+    ok(a.filas && a.bloquea && a.marcados && a.cierra, 'T14 · al cerrar el turno cada persona con tiempo sin registrar tiene causa (o «Sin causa»), con un toque para toda la cuadrilla; lo ya explicado en el aviso se descuenta');
+    ok(a.pareto && a.viejo, 'T14 · Pareto por causa: suma todas las horas sin registrar, de mayor a menor hasta 100% acumulado');
+    ok(a.vista, 'T14 · el reporte «Tiempo sin registrar por causa» se ve como Pareto en pantalla');
+    await cl.page.setViewportSize({ width: 390, height: 844 }); await cl.page.waitForTimeout(300);
+    await cl.page.screenshot({ path: SHOTS + '/t14_pareto.png', fullPage: false });
+    ok(cl.errors.length === 0, 'T14 sin errores JS (' + cl.errors.join(' | ') + ')');
+    await cl.ctx.close();
+  }
 
   // T13 · Seguridad: supervisor sin tarifas; bloqueo tras 5 intentos; PIN opcional
   {

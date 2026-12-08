@@ -502,6 +502,12 @@ body.con-sel .avisos-app{bottom:90px}
 #dpwItems{grid-auto-rows:max-content}
 #dpwItems .dpw-sub{overflow:visible;white-space:normal;letter-spacing:normal;text-transform:none;font-size:inherit;font-weight:inherit;color:inherit}
 .rp-op{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left}.rp-op small{font-family:'Barlow',sans-serif;font-weight:400;text-transform:none;letter-spacing:0;font-size:.78rem;opacity:.85}
+.cl-fila{border:1px solid var(--b2);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:6px}.cl-fila .chip-wrap{gap:5px}.cl-fila .chip{font-size:.7rem;padding:4px 9px;text-transform:none;letter-spacing:0}.cl-todos{background:rgba(var(--fg),.04)}
+.cl-chips .chip{font-size:.85rem;padding:9px 12px;text-transform:none;letter-spacing:0}
+.pareto{display:flex;flex-direction:column;gap:8px;margin:6px 0 14px}.pa-fila{display:grid;grid-template-columns:minmax(120px,210px) 1fr minmax(150px,auto);gap:10px;align-items:center}
+.pa-n{font-size:.82rem;font-weight:600}.pa-bar{height:14px;background:rgba(var(--fg),.05);border-radius:4px;overflow:hidden}.pa-bar span{display:block;height:100%;background:var(--accent);border-radius:0 4px 4px 0}.pa-bar span.pa-sin{background:var(--mid)}
+.pa-v{font-size:.8rem;white-space:nowrap}
+@media(max-width:700px){.pa-fila{grid-template-columns:1fr auto}.pa-bar{grid-column:1/-1;order:3}}
 .pin-link{display:block;width:100%;margin-top:10px;background:none;border:0;color:var(--dpw-indigo,#1B3F95);font:600 13px var(--dpw-fd,inherit);text-decoration:underline;cursor:pointer;padding:4px}
 .pin-quien{font-size:14px;color:#555;margin:0 0 10px}.pin-quien b{color:#1B3F95}
 .pin-in{letter-spacing:10px;font-size:22px!important;text-align:center}
@@ -1321,19 +1327,9 @@ body.en-kiosco .door-demo-tag{display:none}
     <div class="modal-hdr"><span class="modal-title">Cerrar Turno</span><span class="modal-close" onclick="hideModal('modalCerrarTurno')">×</span></div>
     <div class="info-box" id="cTurnoResumen"></div>
     <div id="justWrap" style="display:none;flex-direction:column;gap:9px">
-      <div class="warn-box">Quedan horas sin asignar. Debes justificarlas para cerrar el turno.</div>
-      <div class="field"><label>Causa</label>
-        <select id="justCausa">
-          <option value="">— Seleccionar —</option>
-          <option value="espera_contenedor">Espera de contenedor</option>
-          <option value="paro_equipo">Paro de equipo</option>
-          <option value="instruccion_cliente">Instrucción de cliente</option>
-          <option value="falta_insumos">Falta de insumos</option>
-          <option value="capacitacion">Capacitación / Inducción</option>
-          <option value="otro">Otro</option>
-        </select>
-      </div>
-      <div class="field"><label>Detalle</label><textarea id="justNota" placeholder="Explicación adicional..."></textarea></div>
+      <div class="warn-box">Hay tiempo sin registrar. Toca la causa de cada persona (o una para toda la cuadrilla). Si no se sabe, elige «Sin causa».</div>
+      <div id="clCierre"></div>
+      <div class="field"><label>Detalle (opcional)</label><textarea id="justNota" placeholder="Explicación adicional..."></textarea></div>
     </div>
     <div id="cTurnoSalidas"></div>
     <button class="btn btn-red btn-full" onclick="confirmarCierreTurno()">Confirmar Cierre de Turno</button>
@@ -1742,6 +1738,14 @@ body.en-kiosco .door-demo-tag{display:none}
     <div class="info-box" id="plCalc">Elige la línea y la meta.</div>
     <div class="field"><label>Si solo tienes estas personas (en total)</label><input type="number" id="plPersonas" min="1" inputmode="numeric" placeholder="Opcional" oninput="calcPlanLinea()"></div>
     <button class="btn btn-green btn-full" id="plGuardar" onclick="guardarPlanLinea()">Guardar</button>
+  </div>
+</div>
+<div class="overlay hidden" id="modalCausaLibre">
+  <div class="modal">
+    <div class="modal-hdr"><span class="modal-title">¿Por qué estuvo sin tarea?</span><span class="modal-close" onclick="hideModal('modalCausaLibre')">×</span></div>
+    <div class="li-sub" id="clQuien"></div>
+    <div class="chip-wrap cl-chips" id="clChips"></div>
+    <button class="btn btn-ghost btn-full" style="margin-top:10px" onclick="elegirCausaLibre('SIN')">No sé · seguir a asignar</button>
   </div>
 </div>
 <div class="overlay hidden" id="modalCausas">
@@ -3639,7 +3643,7 @@ function manejarAviso(data){
   if(data.accion==='libre'){
     const pids=(data.pids||[data.pid]).filter(id=>S.turno.equipo.some(c=>c.id===id)&&!actDe(id));
     if(!pids.length){ showToast('Ya tienen una actividad asignada','info'); return; }
-    _sel=new Set(pids); pintarSel(); abrirAsignar();
+    pedirCausaLibre(pids);   // T14: la causa en un toque y luego Asignar tarea
   } else if(data.accion==='larga'){
     const t=S.tareasActivas.find(x=>x.id===data.tid); if(!t){ showToast('Esa tarea ya terminó','info'); return; }
     _sel=new Set(t.colaboradores.map(c=>c.id)); pintarSel();
@@ -5634,6 +5638,59 @@ const actDe=pid=>S.tareasActivas.find(t=>(t.colaboradores||[]).some(x=>x.id===pi
 const esSupervision=nombre=>/supervis/.test(normTxt(nombre||''));
 function pideCantidad(t){ if(!t||t.isEspecial||t.isToolbox||esAlmuerzo(t)||esSupervision(t.tarea)) return false; const tc=S.tareasCat.find(x=>x.id===t.tareaId); return !!(tc&&!tc.sinProd&&(tc.prod||0)>0&&!esSupervision(tc.nombre)); }
 // Desde cuándo está libre una persona (fin de su última actividad, toolbox o inicio del turno)
+// ═══ T14 · Causa del tiempo sin registrar ═══
+// Se pide en un toque al atender el aviso «Sin tarea» y al cerrar el turno. Se guarda en el turno como
+// causasLibre: [[persona, minutos, código de 3 letras]] (tope 1 KB). Lo que no tenga causa cuenta como «Sin causa».
+const CAUSAS_LIBRE=[['ESP','Espera de carga o contenedor','Espera carga'],['CLI','Espera del cliente','Cliente'],['EQP','Falta de equipo','Equipo'],['INS','Falta de insumos','Insumos'],['CAP','Capacitación o reunión','Capacitación'],['OLV','Trabajó sin registrarlo','No lo registró'],['OTR','Otro','Otro']];
+const SIN_CAUSA='SIN';
+// Turnos cerrados antes de T14: su causa única del turno se traduce a código
+const JUST_A_COD={espera_contenedor:'ESP',paro_equipo:'EQP',instruccion_cliente:'CLI',falta_insumos:'INS',capacitacion:'CAP',otro:'OTR'};
+const nombreCausaLibre=c=>c===SIN_CAUSA?'Sin causa':((CAUSAS_LIBRE.find(x=>x[0]===c)||[])[1]||JUST_A_COD[c]&&nombreCausaLibre(JUST_A_COD[c])||c||'Sin causa');
+function anotarCausaLibre(t,pid,min,cod){
+  min=Math.round(min); if(!t||!pid||!(min>=1)||!cod||cod===SIN_CAUSA) return;
+  const A=t.causasLibre||(t.causasLibre=[]), e=A.find(x=>x[0]===pid&&x[2]===cod);
+  if(e) e[1]+=min; else A.push([pid,min,cod]);
+  while(A.length>1&&JSON.stringify(A).length>1024){ let i=0; A.forEach((x,j)=>{ if(x[1]<A[i][1]) i=j; }); A.splice(i,1); }   // tope 1 KB: sale la más chica (queda «sin causa»)
+}
+const minCausados=(t,pid)=>(t.causasLibre||[]).filter(x=>x[0]===pid).reduce((a,x)=>a+(+x[1]||0),0);
+// Minutos de cada causa en un turno cerrado (lo que falta, «Sin causa»; un turno viejo usa su causa única)
+function causasDeTurno(t,k){
+  const out={}, viejo=!(t.causasLibre||[]).length&&JUST_A_COD[t.justCausa]?JUST_A_COD[t.justCausa]:(CAUSAS_LIBRE.some(c=>c[0]===t.justCausa)&&!(t.causasLibre||[]).length?t.justCausa:null);
+  Object.values(k.per||{}).forEach(p=>{ const lib=Math.round((p.libre||0)*60); if(lib<1) return;
+    let resto=lib; (t.causasLibre||[]).filter(x=>x[0]===p.c.id).forEach(x=>{ const m=Math.min(resto,+x[1]||0); if(m>0){ (out[x[2]]=out[x[2]]||{min:0,per:new Set()}).min+=m; out[x[2]].per.add(p.c.id); resto-=m; } });
+    if(resto>0){ const c=viejo||SIN_CAUSA; (out[c]=out[c]||{min:0,per:new Set()}).min+=resto; out[c].per.add(p.c.id); } });
+  return out;
+}
+// Al tocar el aviso «Sin tarea»: un toque para la causa y sigue a Asignar tarea
+let _clPids=[];
+function pedirCausaLibre(pids){
+  _clPids=pids;
+  const nom=pids.map(id=>(S.turno.equipo.find(c=>c.id===id)||{nombre:''}).nombre.split(' ')[0]), min=Math.round(Math.max(...pids.map(id=>(Date.now()-libreDesde(id))/60000)));
+  document.getElementById('clQuien').textContent=nom.join(', ')+(pids.length===1?' lleva ':' llevan hasta ')+fmtH(min/60)+' sin tarea';
+  document.getElementById('clChips').innerHTML=CAUSAS_LIBRE.map(([c,n])=>`<button type="button" class="chip" data-c="${c}" onclick="elegirCausaLibre('${c}')">${esc(n)}</button>`).join('');
+  showModal('modalCausaLibre');
+}
+async function elegirCausaLibre(cod){
+  hideModal('modalCausaLibre');
+  const pids=_clPids.filter(id=>S.turno&&S.turno.equipo.some(c=>c.id===id)&&!actDe(id)); _clPids=[];
+  if(cod!==SIN_CAUSA&&S.turno){ pids.forEach(id=>anotarCausaLibre(S.turno,id,(Date.now()-libreDesde(id))/60000,cod)); await save(); }
+  if(!pids.length){ showToast('Ya tienen una actividad asignada','info'); return; }
+  _sel=new Set(pids); pintarSel(); abrirAsignar();
+}
+// Al cerrar el turno: cada persona con tiempo sin registrar sin causa elige la suya (un toque)
+let _clCierre={};
+function pendientesCausaCierre(k){
+  return Object.values(k.per||{}).map(p=>({c:p.c,min:Math.round((p.libre||0)*60)-minCausados(S.turno,p.c.id)})).filter(x=>x.min>=5).sort((a,b)=>b.min-a.min);
+}
+function pintarCausasCierre(L){
+  const chips=(sel,on)=>CAUSAS_LIBRE.concat([[SIN_CAUSA,'Sin causa','Sin causa']]).map(([c,n,corto])=>`<button type="button" class="chip${sel===c?' selected':''}" title="${esc(n)}" onclick="${on}('${c}')">${esc(corto)}</button>`).join('');
+  const todos=L.length>1&&L.every(x=>_clCierre[x.c.id]===_clCierre[L[0].c.id])?_clCierre[L[0].c.id]:null;
+  document.getElementById('clCierre').innerHTML=(L.length>1?`<div class="cl-fila cl-todos"><div class="cl-n"><b>Toda la cuadrilla</b></div><div class="chip-wrap">${chips(todos,'causaCierreTodos')}</div></div>`:'')+
+    L.map(x=>`<div class="cl-fila" data-pid="${esc(x.c.id)}"><div class="cl-n"><b>${esc(x.c.nombre)}</b> <span class="muted">${fmtH(x.min/60)} sin registrar</span></div><div class="chip-wrap">${chips(_clCierre[x.c.id],"causaCierre.bind(null,'"+esc(x.c.id)+"')")}</div></div>`).join('');
+  _clCierre._L=L;
+}
+function causaCierre(pid,c){ _clCierre[pid]=c; pintarCausasCierre(_clCierre._L); }
+function causaCierreTodos(c){ (_clCierre._L||[]).forEach(x=>{ _clCierre[x.c.id]=c; }); pintarCausasCierre(_clCierre._L); }
 function libreDesde(pid){
   let d=S.turno?(S.turno.toolboxFin||S.turno.inicio):Date.now();
   const e=S.turno&&S.turno.equipo.find(c=>c.id===pid), ent=e&&(e.marcas||[]).filter(m=>!m.anulado&&(m.tipo==='entrada'||m.tipo==='regreso_almuerzo')).slice(-1)[0];
@@ -6083,7 +6140,9 @@ function prepCerrarTurno(){
     'Tareas completadas: <b>'+S.historial.length+'</b>'+
     (lineasDeFecha(S.turno.fecha).filter(l=>l.estado!=='pendiente').length?'<br>Líneas: '+lineasDeFecha(S.turno.fecha).filter(l=>l.estado!=='pendiente').map(l=>'<b>'+esc(lin(l))+'</b> '+totalPallets(l)+' / '+l.meta+' pallets').join(' · '):'')+
     (isAdminView?'<br>Costo pagado: <b>$'+k.pagado.toFixed(2)+'</b> · Productivo: <b>$'+k.productivo.toFixed(2)+'</b> · Perdido: <b style="color:var(--red)">$'+k.perdido.toFixed(2)+'</b>':'');
-  const jw=document.getElementById('justWrap');jw.style.display=k.libres>0.5?'flex':'none';
+  // T14: causa por persona del tiempo sin registrar que aún no la tiene
+  _clCierre={}; const pc=pendientesCausaCierre(k); pintarCausasCierre(pc);
+  const jw=document.getElementById('justWrap');jw.style.display=pc.length?'flex':'none';
   // Personal que sigue con su entrada abierta: al cerrar el turno se retira con «salida por cierre»
   const sin=sinSalidaEnTurno();
   document.getElementById('cTurnoSalidas').innerHTML=sin.length?`<div class="warn-box"><b>${sin.length} persona${sin.length===1?'':'s'} no ${sin.length===1?'ha':'han'} marcado su salida:</b> ${sin.map(c=>esc(c.nombre)).join(', ')}.
@@ -6114,7 +6173,10 @@ async function confirmarCierreTurno(){
   if(!S.turno)return;
   const sin=sinSalidaEnTurno();
   if(sin.length&&!(document.getElementById('cTurnoRetiro')||{}).checked){ alert('Hay '+sin.length+' persona(s) sin marcar salida. Confirma que se retiran para cerrar el turno: se registrará su salida por cierre.'); return; }
-  if(document.getElementById('justWrap').style.display!=='none'&&!document.getElementById('justCausa').value){alert('Selecciona la causa de las horas libres');return;}
+  const faltaCausa=(_clCierre._L||[]).filter(x=>!_clCierre[x.c.id]);
+  if(document.getElementById('justWrap').style.display!=='none'&&faltaCausa.length){alert('Toca la causa del tiempo sin registrar de: '+faltaCausa.map(x=>x.c.nombre).join(', ')+' (o «Sin causa»)');return;}
+  (_clCierre._L||[]).forEach(x=>anotarCausaLibre(S.turno,x.c.id,x.min,_clCierre[x.c.id]));
+  const dom=Object.entries((S.turno.causasLibre||[]).reduce((o,x)=>(o[x[2]]=(o[x[2]]||0)+x[1],o),{})).sort((a,b)=>b[1]-a[1])[0];
   // Turno de un día anterior (se cerró a la mañana siguiente): se cierra a la salida de ese día, o al final del sobretiempo
   const finTs=horaCierreDe(S.turno.fecha,Math.max(S.turno.inicio||0,...(S.turno.sobre||[]).map(sobreFin),...S.historial.map(h=>h.fin||0),...S.tareasActivas.map(t=>t.inicio||0)));
   if(pendientes().length){ showToast('Hay cantidades pendientes','error'); return; }
@@ -6125,7 +6187,7 @@ async function confirmarCierreTurno(){
   }
   const k=calcTurno({...S.turno,fin:finTs},S.historial,[],finTs);
   S.turnosHistorial.push({...S.turno,fin:finTs,historial:[...S.historial],
-    justCausa:document.getElementById('justCausa').value,
+    justCausa:dom?dom[0]:'',
     justNota:document.getElementById('justNota').value,
     estado:'cerrado',cmp:1,
     costoPagado:k.pagado,costoProductivo:k.productivo,costoPerdido:k.perdido});
@@ -6505,9 +6567,17 @@ function construirReportes(turnoId, rango){
 
   const turRows=[['Fecha','Hora inicio','Hora fin','Equipo','Personas','Jornada','Horas disponibles','Horas trabajadas','Horas libres','Sobretiempo (h)','Tareas','Costo pagado ($)','Costo productivo ($)','Costo perdido ($)','% productivo','Causa horas libres','Detalle','Estado','Horas productivas','Horas apoyo','Horas no productivas','Horas sin registrar']];
   turnos.forEach(t=>{const k=engOf(t);
-    turRows.push([t.fecha,t.hora,t.fin?hora(t.fin):'En curso',(t.equipo||[]).map(c=>c.nombre).join(', '),(t.equipo||[]).length,t.jornada==='media'?'Media':'Completa',r2(k.disp),r2(k.usadas),r2(k.libres),r2(k.extra),(t.historial||[]).length,r2(k.pagado),r2(k.productivo),r2(k.perdido),pctProductivo(k),t.justCausa||'',t.justNota||'',t.estado||'',r2(k.prodH),r2(k.apoyoH),r2(k.noprodH),r2(k.libres)]);
+    turRows.push([t.fecha,t.hora,t.fin?hora(t.fin):'En curso',(t.equipo||[]).map(c=>c.nombre).join(', '),(t.equipo||[]).length,t.jornada==='media'?'Media':'Completa',r2(k.disp),r2(k.usadas),r2(k.libres),r2(k.extra),(t.historial||[]).length,r2(k.pagado),r2(k.productivo),r2(k.perdido),pctProductivo(k),t.justCausa?nombreCausaLibre(t.justCausa):'',t.justNota||'',t.estado||'',r2(k.prodH),r2(k.apoyoH),r2(k.noprodH),r2(k.libres)]);
   });
   R.push({nombre:'Resumen Turnos',filas:turRows});
+  // T14 · Pareto del tiempo sin registrar por causa (turnos cerrados del rango)
+  const clT={}; let clTot=0, clTurnos=0;
+  turnos.filter(t=>t.fin).forEach(t=>{ const c=causasDeTurno(t,engOf(t)); if(Object.keys(c).length) clTurnos++;
+    Object.entries(c).forEach(([k,v])=>{ const o=clT[k]||(clT[k]={min:0,per:new Set(),tur:0}); o.min+=v.min; v.per.forEach(x=>o.per.add(x)); o.tur++; clTot+=v.min; }); });
+  const clRows=[['Causa','Horas','%','% acumulado','Personas','Turnos']]; let acum=0;
+  Object.entries(clT).sort((a,b)=>b[1].min-a[1].min).forEach(([k,o])=>{ acum+=o.min; clRows.push([nombreCausaLibre(k),r2(o.min/60),clTot?Math.round(o.min/clTot*100):0,clTot?Math.round(acum/clTot*100):0,o.per.size,o.tur]); });
+  if(clTot) clRows.push(['TOTAL',r2(clTot/60),100,'',' ',clTurnos]);
+  R.push({nombre:'Causas sin registrar',filas:clRows});
 
   const cliMap={};turnos.forEach(t=>{const k=engOf(t);(t.historial||[]).forEach(ta=>{if(esAlmuerzo(ta))return;const cli=ta.cliente||'N/A';if(!cliMap[cli])cliMap[cli]={tareas:0,horas:0,costo:0};cliMap[cli].tareas++;cliMap[cli].horas+=k.horasPersonaTarea(ta);cliMap[cli].costo+=k.costoTarea(ta);});});
   const cliRows=[['Cliente','# Tareas','Horas-persona','Costo total ($)']];
@@ -6601,6 +6671,7 @@ var REPORTES=[
   {id:'asisDetalle',t:'Asistencia detallada',d:'Día por día: entrada, almuerzo, salida, horas'},
   {id:'marcajes',t:'Marcajes',d:'Cada marca de la tablet, con correcciones'},
   {id:'tareas',t:'Detalle de tareas'},{id:'turnos',t:'Resumen de turnos'},
+  {id:'causasLibre',t:'Tiempo sin registrar por causa',d:'Pareto: las causas que más horas sin registrar dejan, de mayor a menor (turnos cerrados). Usa «30 días» para el mes.'},
   {id:'clientes',t:'Costos por cliente',ts:'Horas por cliente'},{id:'colaboradores',t:'Costos por colaborador',ts:'Horas por colaborador'},
   {id:'eficiencia',t:'Rendimiento por tarea',d:'Horas ganadas (cantidad ÷ estándar) ÷ horas-persona de cada tarea'},{id:'produccion',t:'Producción diaria',d:'Lo realizado en el día y la meta: todas las líneas o solo el tipo que elijas'},{id:'cuadLinea',t:'Producción por línea y cuadrilla',d:'Cada línea (A, B, C…) con el total de pallets del rango y debajo las personas que estuvieron en ella'},{id:'resLinea',t:'Resumen de producción por línea',d:'Total de cada línea en el rango de fechas: lo realizado y la meta'},{id:'prodLinea',t:'Producción diaria por línea',d:'Cada línea de cada día: lo realizado y la meta, con el total del día y del período'},{id:'lineas',t:'Líneas de producción'},{id:'cuadrilla',t:'Cuadrilla de línea'},
   {id:'paros',t:'Paros de línea'},{id:'insumos',t:'Insumos de línea'},
@@ -6609,7 +6680,7 @@ var REPORTES=[
 var REP_LINEA=['produccion','prodLinea','resLinea','cuadLinea','lineas','cuadrilla','paros','insumos'];
 function nombreReporte(r){ return (currentUser&&currentUser.rol!=='admin'&&r.ts)||r.t; }
 function esAsis(id){ return ['asisGeneral','asisDetalle','marcajes'].includes(id); }
-const REP_BLOQUES=[['Asistencia',['asisGeneral','asisDetalle','marcajes']],['Tareas y turnos',['tareas','turnos','eficiencia']],['Costos y horas',['clientes','colaboradores']],
+const REP_BLOQUES=[['Asistencia',['asisGeneral','asisDetalle','marcajes']],['Tareas y turnos',['tareas','turnos','causasLibre','eficiencia']],['Costos y horas',['clientes','colaboradores']],
   ['Producción',['produccion','cuadLinea','resLinea','prodLinea']],['Líneas',['lineas','cuadrilla','paros','insumos']],['Personal',['pago']]];
 function htmlCatalogoRep(actual){ const V=reportesVisibles(), en=new Set(REP_BLOQUES.flatMap(b=>b[1])), extra=V.filter(r=>!en.has(r.id)).map(r=>r.id);
   // En celular el catálogo sale plegado para que el reporte se vea sin desplazar; en PC, abierto
@@ -6654,8 +6725,16 @@ function htmlReportes(){
       <div class="chip-wrap" style="align-self:flex-end">${[['Hoy',0],['7 días',6],['15 días',14],['30 días',29]].map(([t,d])=>`<div class="chip${_rep.desde===fechaMenos(hoyStr(),d)&&_rep.hasta===hoyStr()?' selected':''}" onclick="_rep.desde=fechaMenos(hoyStr(),${d});_rep.hasta=hoyStr();pintarReportes()">${t}</div>`).join('')}</div></div>
     ${!listo?`<div class="empty-text">${def.id==='pago'?'Cargando los datos del personal…':faltan.length?'Cargando meses archivados ('+faltan.join(', ')+')…':'Cargando los marcajes del período…'}</div>`:`<div class="rep-acc"><span>${filas.length} fila${filas.length===1?'':'s'}${def.id==='pago'?' · '+filas.filter(f=>f[7]).length+' con cuenta, '+filas.filter(f=>!f[7]).length+' sin cuenta':' · '+etiquetaDia(_rep.desde)+' a '+etiquetaDia(_rep.hasta).toLowerCase()}${REP_LINEA.includes(def.id)&&_rep.tipo&&tipoLinea(_rep.tipo)?' · '+esc(tipoLinea(_rep.tipo).nombre):''}</span>
       <span class="btn-row"><button class="btn btn-green btn-sm" onclick="descargarReporte('${def.id}')">Descargar este reporte</button><button class="btn btn-ghost btn-sm" onclick="descargarReporte('')">Descargar todos</button></span></div>
-    ${filas.length&&def.id==='cuadLinea'?htmlCuadLinea(filas):filas.length?`<div class="rep-tabla"><table><thead><tr>${cab.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${filas.slice(0,MAX).map(f=>`<tr${f[0]==='TOTAL'?' class="rep-total"':f[1]==='Total del día'||(def.id==='cuadLinea'&&f[0]&&f[1]==='')?' class="rep-sub"':''}>${cab.map((_,k)=>celda(f[k])).join('')}</tr>`).join('')}</tbody></table></div>
+    ${filas.length&&def.id==='causasLibre'?htmlPareto(filas):''}${filas.length&&def.id==='cuadLinea'?htmlCuadLinea(filas):filas.length?`<div class="rep-tabla"><table><thead><tr>${cab.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${filas.slice(0,MAX).map(f=>`<tr${f[0]==='TOTAL'?' class="rep-total"':f[1]==='Total del día'||(def.id==='cuadLinea'&&f[0]&&f[1]==='')?' class="rep-sub"':''}>${cab.map((_,k)=>celda(f[k])).join('')}</tr>`).join('')}</tbody></table></div>
       ${filas.length>MAX?`<div class="li-sub">Se muestran ${MAX} de ${filas.length} filas. El Excel trae todas.</div>`:''}`:'<div class="empty-text">Sin datos en estas fechas.</div>'}`}`;
+}
+// T14 · Pareto en pantalla: barras de un solo color ordenadas de mayor a menor, con el % acumulado escrito al lado
+// (sin segundo eje); «Sin causa» va en gris. La tabla sigue debajo.
+function htmlPareto(F){
+  const L=F.filter(f=>f[0]!=='TOTAL'), max=Math.max(...L.map(f=>f[1]),0.01);
+  return `<div class="pareto" role="img" aria-label="Horas sin registrar por causa, de mayor a menor">${L.map(f=>`<div class="pa-fila" title="${esc(f[0])}: ${fmtN(f[1])} h · ${f[2]}% del total · ${f[3]}% acumulado · ${f[4]} persona${f[4]===1?'':'s'}">
+    <div class="pa-n">${esc(f[0])}</div><div class="pa-bar"><span class="${f[0]==='Sin causa'?'pa-sin':''}" style="width:${Math.max(1,f[1]/max*100)}%"></span></div>
+    <div class="pa-v"><b>${fmtN(f[1])} h</b> <span class="muted">${f[2]}% · acum. ${f[3]}%</span></div></div>`).join('')}</div>`;
 }
 // «Producción por línea y cuadrilla» en pantalla: cada línea con su total de pallets y debajo las personas
 function htmlCuadLinea(F){
@@ -6683,7 +6762,7 @@ async function descargarReporte(id){
   const tl=_rep.tipo&&tipoLinea(_rep.tipo)&&(!id||REP_LINEA.includes(id))?'_'+tipoLinea(_rep.tipo).nombre.replace(/\W+/g,'_'):'';
   XLSX.writeFile(wb,id==='pago'?`Datos_de_pago_${hoyStr()}.xlsx`:`${id?nombreReporte(sel[0]).replace(/\W+/g,'_'):'Reportes'}${tl}_${_rep.desde}_a_${_rep.hasta}.xlsx`);
 }
-var REP_IDS={'Detalle Tareas':'tareas','Resumen Turnos':'turnos','Costos por Cliente':'clientes','Eficiencia por Tarea':'eficiencia','Costos por Colaborador':'colaboradores',
+var REP_IDS={'Causas sin registrar':'causasLibre','Detalle Tareas':'tareas','Resumen Turnos':'turnos','Costos por Cliente':'clientes','Eficiencia por Tarea':'eficiencia','Costos por Colaborador':'colaboradores',
   'Producción diaria':'produccion','Producción por línea':'prodLinea','Resumen por línea':'resLinea','Línea y cuadrilla':'cuadLinea','Líneas de producción':'lineas','Cuadrilla de línea':'cuadrilla','Paros de línea':'paros','Insumos de línea':'insumos'};
 function libroDe(R){ const wb=XLSX.utils.book_new(); R.forEach(x=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(x.filas),x.nombre.slice(0,31))); return wb; }
 function exportExcel(turnoId){
@@ -8013,7 +8092,7 @@ function renderInsights(){
         else eb='<span class="badge bg">Reabierto</span>';
         const eficBadge=eficTurno!=null?'<span class="badge" style="background:'+eficCol+';color:#fff" title="'+esc(AYUDA_REND)+'">'+eficTurno+'% rend.</span>':'';
         const reaBtn=t.estado==='cerrado'?'<button class="btn btn-amber btn-sm" onclick="prepSolReap(\''+t.id+'\')">Reapertura</button>':'';
-        const justBadge=t.justCausa?'<span class="badge ba">'+t.justCausa+'</span>':'';
+        const justBadge=t.justCausa?'<span class="badge ba">'+esc(nombreCausaLibre(t.justCausa))+'</span>':'';
         h+=`<div class="list-item" style="flex-direction:column;align-items:flex-start;gap:6px">
           <div style="display:flex;justify-content:space-between;width:100%">
             <div><div class="li-name">${t.fecha} — ${t.hora}</div>
