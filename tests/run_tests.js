@@ -1605,6 +1605,17 @@ async function newPage(browser, opts = {}) {
   ok(ct.admin, 'contingente: el administrador lo ve marcado como «Contingente» y quién lo dio de alta');
   ok(ct.pendiente && ct.tarjeta && ct.resalta && ct.admin_pasos, 'tutorial: primera sesión con tarjetas que resaltan cada parte (según el perfil)');
   ok(ct.visto && ct.menuTut, 'tutorial: al terminar no vuelve a salir; se repite desde «Ver tutorial»');
+  // T12 · Tutorial por rol: supervisor ≤ 5 tarjetas; el resto en Ayuda › Guía de uso
+  const t12 = await page.evaluate(async () => {
+    const r = {}, u0 = currentUser; currentUser = { ...u0, rol: 'supervisor' };
+    r.cinco = pasosTutorial().length <= 5 && pasosTutorial().length >= 4;
+    abrirGuia(); const g = document.getElementById('guiaBody');
+    r.guia = !document.getElementById('modalGuia').classList.contains('hidden') && g.querySelectorAll('.guia-item').length > pasosTutorial().length && /Mi gente/.test(g.textContent) && /Ver tutorial \(\d tarjetas\)/.test(g.textContent);
+    const k = _guia.findIndex(p => p.sel && typeof p.sel === 'string' && document.querySelector(p.sel)); localStorage.removeItem(TUT_KEY());
+    if (k >= 0) { mostrarGuia(k); r.muestra = !document.getElementById('tour').classList.contains('hidden') && /^Guía$/.test(document.querySelector('.tour-paso').textContent); cerrarTutorial(); r.noMarca = tutorialPendiente(); }
+    localStorage.setItem(TUT_KEY(), 'visto'); hideModal('modalGuia'); currentUser = u0; setNav('supervisor'); return r; });
+  ok(t12.cinco, 'T12 · tutorial del supervisor en 5 tarjetas o menos');
+  ok(t12.guia && t12.muestra && t12.noMarca, 'T12 · el resto en Ayuda › Guía de uso, con «Mostrar en la app» (no cuenta como tutorial visto)');
 
   // 9n) Teléfono sin registrar para avisos: aviso en la app; el admin ve quién tiene teléfono registrado
   const reg = await page.evaluate(async () => {

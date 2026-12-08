@@ -274,6 +274,7 @@ hr{border:none;border-top:1px solid var(--b0);margin:2px 0}
 
 /* TABLA */
 .rt-table{width:100%;border-collapse:collapse;font-size:.76rem}
+.guia-item{border-bottom:1px solid var(--b1);padding:9px 2px}.guia-item>summary{cursor:pointer;font-weight:600}.guia-item p{margin:6px 0 8px;color:var(--t2);font-size:.85rem;line-height:1.45}
 .pers-movil{display:none}
 @media(max-width:600px){.pers-tabla .pc-col{display:none}.pers-movil{display:block}.pers-tabla td,.pers-tabla th{padding:7px 5px}}
 .sec-hdr.hdr-wrap{flex-wrap:wrap;row-gap:8px}.sec-hdr.hdr-wrap .sec-hdr-left{flex-shrink:0}
@@ -1659,6 +1660,12 @@ body.en-kiosco .door-demo-tag{display:none}
     <div id="asBody" style="display:flex;flex-direction:column;gap:8px"></div>
   </div>
 </div>
+<div class="overlay hidden" id="modalGuia">
+  <div class="modal">
+    <div class="modal-hdr"><span class="modal-title">Guía de uso</span><span class="modal-close" onclick="hideModal('modalGuia')">×</span></div>
+    <div id="guiaBody"></div>
+  </div>
+</div>
 <div class="overlay hidden" id="modalAvisos">
   <div class="modal">
     <div class="modal-hdr"><span class="modal-title" id="avTitulo">Avisos</span><span class="modal-close" onclick="hideModal('modalAvisos')">×</span></div>
@@ -2384,9 +2391,48 @@ async function startApp(){
 // ═══ TUTORIAL: la primera sesión de cada usuario en este equipo muestra tarjetas sobre cada parte de la app ═══
 const TUT_KEY=()=>'ch_tutorial_'+(currentUser?currentUser.id:'');
 const secPorTitulo=t=>[...document.querySelectorAll('.sec-title')].find(x=>x.textContent.trim().toLowerCase().startsWith(t.toLowerCase()))?.closest('.sec');
-function pasosTutorial(){
+// T12 · Tutorial por rol: el supervisor ve 5 tarjetas; todo lo demás queda en Ayuda › Guía de uso
+function pasosTutorial(){ return currentUser.rol==='supervisor'?pasosSupervisor():pasosCompletos(); }
+function pasosSupervisor(){
+  const P=[], nom=currentUser.nombre.split(' ')[0];
+  P.push({sel:'.dpw-burger',t:'Bienvenido, '+nom,d:'En el menú están tu turno, Mi gente, la convocatoria, los reportes y Ayuda. Son 5 tarjetas; lo demás está en el menú, en «Ayuda».'});
+  if(!S.turno){
+    P.push({nav:'supervisor',sel:'button[onclick*="modalAbrirTurno"]',t:'Abrir el turno',d:'El turno se arma con quienes marcaron su entrada en la tablet. Quien llega después se suma solo.'});
+    P.push({nav:'supervisor',sel:'#plantillasQuickBtn',t:'Plantillas',d:'Un turno típico guardado (jornada, personas y tareas). Al usarla, el turno abre ya preparado.'});
+    P.push({nav:'supervisor',sel:'#turnosCerradosList',t:'Turnos cerrados',d:'Los de los últimos 7 días. Si a uno le faltó algo, pides la reapertura al administrador.'});
+  } else {
+    P.push({nav:'supervisor',sel:'#equipoList',t:'Tu equipo',d:'Cada tarjeta es una persona. Tócala (o varias) y asigna una tarea o una pausa; la anterior se cierra sola. Cuenta con +1 y +5.'});
+    P.push({nav:'supervisor',sel:'button[onclick="asignarDesdeBanner()"]',t:'+ Tarea',d:'Asigna una tarea a las seleccionadas (o a las libres). Te dice la meta y cuánto se espera; al cerrar, el % de cumplimiento.'});
+    P.push({nav:'supervisor',sel:'#masBtn',t:'Más',d:'Plan del día, plantillas, sobretiempo (sin activarlo queda «sin autorizar») y cerrar turno al final de la jornada.'});
+  }
+  P.push({t:'Avisos',d:'Te avisan de personas sin tarea, pausas largas, cantidades pendientes, sobretiempo y líneas. Actívalos en tu teléfono desde el menú, en «Avisos». Para repasar: menú › Ayuda.'});
+  return P;
+}
+// Guía de uso: todas las explicaciones del perfil, cada una con «Mostrar en la app»
+function pasosGuia(){
+  const rol=currentUser.rol, P=pasosCompletos().filter(p=>!/^(Bienvenido|Listo)/.test(p.t));
+  if(rol==='supervisor'){
+    P.push({nav:'ins:migente',t:'Mi gente',d:'Asistencia de hoy y de los últimos 7 días de tu bodega: quién llegó, a qué hora, quién llegó tarde y sus horas. Solo lectura.'});
+    P.push({nav:'ins:disponibilidad',t:'Disponibilidad y convocatoria',d:'Quién está disponible cada día y la convocatoria: a quién llamas, quién confirmó y quién no puede, con reemplazos sugeridos.'});
+    P.push({nav:'ins:candidatos',t:'Candidatos',d:'Las personas que se registraron con el link. Las apruebas o rechazas; al aprobar quedan en el personal.'});
+    P.push({t:'Reportes',d:'En el menú, «Reportes»: asistencia, tareas, horas por cliente, producción y líneas, para ver o descargar en Excel (sin costos).'});
+  }
+  return P;
+}
+let _guia=[];
+function abrirGuia(){
+  if(!currentUser) return; _guia=pasosGuia();
+  document.getElementById('guiaBody').innerHTML=`<button class="btn btn-green btn-full" onclick="hideModal('modalGuia');iniciarTutorial()">Ver tutorial (${pasosTutorial().length} tarjetas)</button>
+    <div class="li-sub" style="margin:10px 0 4px">Guía de uso: toca un tema para leerlo. «Mostrar en la app» te lleva a esa parte.</div>`+
+    _guia.map((p,i)=>`<details class="guia-item"><summary>${esc(p.t)}</summary><p>${esc(p.d)}</p>${p.sel||p.nav?`<button class="btn btn-ghost btn-sm" onclick="mostrarGuia(${i})">Mostrar en la app</button>`:''}</details>`).join('');
+  showModal('modalGuia');
+}
+function mostrarGuia(i){ const p=_guia[i]; if(!p) return; hideModal('modalGuia');
+  if(p.nav&&/^ins:/.test(p.nav)&&!p.sel){ irTab(p.nav); return; }
+  iniciarTutorial([{...p,t:p.t}],'Guía'); }
+function pasosCompletos(){
   const rol=currentUser.rol, P=[];
-  P.push({t:'Bienvenido, '+currentUser.nombre.split(' ')[0],d:'Te mostramos en pocas tarjetas qué es cada parte de la app. Puedes saltarlo y volver a verlo cuando quieras desde el menú, en «Ver tutorial».'});
+  P.push({t:'Bienvenido, '+currentUser.nombre.split(' ')[0],d:'Te mostramos en pocas tarjetas qué es cada parte de la app. Puedes saltarlo y volver a verlo cuando quieras desde el menú, en «'+(esCliente()?'Ver tutorial':'Ayuda')+'».'});
   if(rol==='cliente'){
     P.push({sel:'.dpw-burger',t:'Menú',d:'Aquí están tus pedidos de personal, el tema y este tutorial.'});
     P.push({nav:'pedidos',sel:'#pedAcciones button',t:'Pedir personal',d:'Indica el día, el horario, cuántas personas y de qué tipo, y dónde van a trabajar. Pide antes de la hora límite ('+getConfig().pedidoCorte+') del día anterior.'});
@@ -2424,13 +2470,13 @@ function pasosTutorial(){
     P.push({nav:'insights',sel:()=>secPorTitulo('Usuarios'),t:'Usuarios',d:'Perfiles con su contraseña y, en «Avisos», qué notificaciones recibe cada uno.'});
   }
   P.push({t:'Avisos',d:'En el menú, «Avisos», eliges con interruptores qué momentos te notifican (llegadas, almuerzos, metas de línea, sobretiempo…) y los activas en tu teléfono.'});
-  P.push({t:'Listo',d:'Eso es todo. Si necesitas repasarlo, el tutorial está en el menú, en «Ver tutorial».'});
+  P.push({t:'Listo',d:'Eso es todo. Si necesitas repasarlo, el tutorial está en el menú, en «Ayuda».'});
   return P;
 }
 let _tour=null;
-function iniciarTutorial(){
+function iniciarTutorial(pasos, etiqueta){
   if(IS_TV||!currentUser||enKiosco()) return;
-  _tour={pasos:pasosTutorial(),i:0,nav:_nav};
+  _tour={pasos:Array.isArray(pasos)?pasos:pasosTutorial(),i:0,nav:_nav,guia:!!etiqueta,et:etiqueta||'Tutorial'};
   let el=document.getElementById('tour'); if(!el){ el=document.createElement('div'); el.id='tour'; el.className='tour'; el.innerHTML='<div class="tour-hole sin"></div><div class="tour-card" role="dialog" aria-modal="true" aria-live="polite"></div>'; document.body.appendChild(el); }
   el.classList.remove('hidden'); pintarTutorial();
 }
@@ -2440,7 +2486,7 @@ function pintarTutorial(){
   let tgt=typeof p.sel==='function'?p.sel():p.sel?document.querySelector(p.sel):null;
   if(tgt&&!(tgt.offsetWidth||tgt.offsetHeight)) tgt=null;
   const hole=el.querySelector('.tour-hole'), card=el.querySelector('.tour-card'), ult=T.i===T.pasos.length-1;
-  card.innerHTML=`<div class="tour-paso">Tutorial · ${T.i+1} de ${T.pasos.length}</div><h3>${esc(p.t)}</h3><p>${esc(p.d)}</p>
+  card.innerHTML=`<div class="tour-paso">${T.pasos.length>1?esc(T.et)+' · '+(T.i+1)+' de '+T.pasos.length:esc(T.et)}</div><h3>${esc(p.t)}</h3><p>${esc(p.d)}</p>
     <div class="tour-puntos">${T.pasos.map((_,k)=>`<i class="${k===T.i?'on':''}"></i>`).join('')}</div>
     <div class="tour-nav"><button class="btn btn-ghost btn-sm tour-saltar" onclick="cerrarTutorial()">${ult?'Cerrar':'Saltar'}</button>
       ${T.i?'<button class="btn btn-ghost btn-sm" onclick="pasoTutorial(-1)">Anterior</button>':''}
@@ -2461,7 +2507,7 @@ function pintarTutorial(){
 function pasoTutorial(d){ if(!_tour) return; _tour.i=Math.max(0,Math.min(_tour.pasos.length-1,_tour.i+d)); pintarTutorial(); }
 function cerrarTutorial(){
   const el=document.getElementById('tour'); if(el) el.classList.add('hidden');
-  try{ localStorage.setItem(TUT_KEY(),new Date().toISOString()); }catch(e){}
+  if(!(_tour&&_tour.guia)) try{ localStorage.setItem(TUT_KEY(),new Date().toISOString()); }catch(e){}
   if(_tour&&_tour.nav&&_nav!==_tour.nav) setNav(_tour.nav); _tour=null; window.scrollTo(0,0);
 }
 document.addEventListener('keydown',e=>{ if(!_tour) return; if(e.key==='Escape') cerrarTutorial(); else if(e.key==='ArrowRight') pasoTutorial(1); else if(e.key==='ArrowLeft') pasoTutorial(-1); });
@@ -3714,7 +3760,7 @@ function pintarMenu(){
     items.push({id:x[0],label:x[1].replace(' →',''),hint:x[4]?'se abre aparte':'',group:c.t,badge:n,on:()=>{ DPW.cerrarMenu&&DPW.cerrarMenu(); irTab(x[0]); }}); }); });
   items.push(
     {id:'avisos',label:'Avisos',group:'Ayuda',badge:!_pushOk&&['admin','supervisor','responsable'].includes(currentUser&&currentUser.rol)&&!IS_TV?1:0,hint:st==='denied'?'Bloqueados en este equipo':st==='granted'?'Elegir qué avisa':'Activar y elegir',hidden:IS_TV||!interno,on:()=>abrirAvisos()},
-    {id:'tutorial',label:'Ver tutorial',group:'Ayuda',hint:'qué es cada cosa',hidden:IS_TV||!currentUser,on:()=>{ DPW.cerrarMenu&&DPW.cerrarMenu(); iniciarTutorial(); }});
+    {id:'tutorial',label:esCliente()?'Ver tutorial':'Ayuda',group:'Ayuda',hint:esCliente()?'qué es cada cosa':'Ver tutorial · guía de uso',hidden:IS_TV||!currentUser,on:()=>{ DPW.cerrarMenu&&DPW.cerrarMenu(); if(esCliente()) iniciarTutorial(); else abrirGuia(); }});
   const fAct=key&&filaDe(key);
   DPW.menu(items,fAct?'fila:'+fAct:(key||_nav),{plegable:true});
   pintarCatBar();
