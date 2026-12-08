@@ -9686,7 +9686,7 @@ function pintarPoRes(){
     ${fila('Ayudantes generales',t.ag,'ag','')}
     <tr class="tot"><td>Total</td><td class="n">${t.total}</td></tr></tbody></table>${serv}
     ${R.A.map(a=>`<div class="warn-box" style="margin-top:6px">${esc(a)}</div>`).join('')}
-    ${t.reach+t.op+t.ag?`<button type="button" class="btn btn-indigo btn-full" style="margin-top:8px" onclick="proponerPo()">Proponer personas (${t.reach+t.op} operador${t.reach+t.op===1?'':'es'} y ${t.ag} ayudante${t.ag===1?'':'s'})</button>`:''}`;
+    ${t.reach+t.op+t.ag?`<button type="button" class="btn btn-indigo btn-full" style="margin-top:8px;white-space:normal;height:auto;min-height:44px;line-height:1.25" onclick="proponerPo()">Proponer ${t.reach+t.op} operador${t.reach+t.op===1?'':'es'} y ${t.ag} ayudante${t.ag===1?'':'s'}</button>`:''}`;
 }
 // Elige por nombre: primero quien marcó que está disponible ese día; los operadores con licencia de montacargas vigente
 async function proponerPo(){
