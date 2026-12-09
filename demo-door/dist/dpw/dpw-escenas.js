@@ -1,4 +1,4 @@
-/* DP World Panamá · escenas animadas del login (una por app).
+/* Escenas animadas del login (una por app).
    Cada escena dibuja el fondo grande (svg[data-dpw-art], viewBox 1000×380) y la franja del piso
    (svg[data-dpw-ground], viewBox 1400×150). SVG + SMIL; dpw-shell.js las pausa cuando el login no está a la vista.
    Paleta: índigo #1F3F8A / #2F5FC4, trazo #6FA8E8, acentos #0596DC (verde), #f5a20b (ámbar), #0099e6 (azul).
@@ -6,7 +6,7 @@
 (function(){
 'use strict';
 const DPW=window.DPW=window.DPW||{};DPW.ESCENAS=DPW.ESCENAS||{};
-const V='#1F3F8A',V2='#2F5FC4',L='#6FA8E8',G='#0596DC',A='#f5a20b',B='#0099e6',W='#fff',N='#0b0924';
+const V='#1F3F8A',V2='#2F5FC4',L='#6FA8E8',G='#0596DC',A='#f5a20b',B='#0099e6',W='#fff',N='#0b1a1f';
 const lbl=(x,y,t,o)=>'<text x="'+x+'" y="'+y+'" fill="rgba(255,255,255,'+((o&&o.op)||.5)+')" font-size="'+((o&&o.fs)||10)+'" font-weight="700" letter-spacing="1.2"'+(o&&o.anchor?' text-anchor="'+o.anchor+'"':'')+'>'+t+'</text>';
 const rep=(attr,values,dur,extra)=>'<animate attributeName="'+attr+'" values="'+values+'" dur="'+dur+'" repeatCount="indefinite"'+(extra||'')+'/>';
 const mov=(values,dur,extra)=>'<animateTransform attributeName="transform" type="translate" values="'+values+'" dur="'+dur+'" repeatCount="indefinite"'+(extra||'')+'/>';

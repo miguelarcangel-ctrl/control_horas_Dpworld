@@ -1,4 +1,4 @@
-/* DP World Panamá · cascarón común de las apps (molde: Last Mile).
+/* Cascarón común de las apps (molde: Last Mile).
    Menú desplegable lateral, tema claro/oscuro, botón Instalar (PWA) y arranque de la escena animada del login.
    Marcado esperado (ver SKILL.md): botón [data-dpw="menu"], #dpwOv, #dpwDrawer con #dpwItems y #dpwWho,
    botones [data-dpw="tema"] y [data-dpw="instalar"], y en el login dos <svg> con data-dpw-art / data-dpw-ground.

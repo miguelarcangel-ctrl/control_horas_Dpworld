@@ -1,12 +1,12 @@
-/* DP World Panamá · escenas animadas del login (una por app).
+/* Escenas animadas del login (una por app).
    Cada escena dibuja el fondo grande (svg[data-dpw-art], viewBox 1000×380) y la franja del piso
    (svg[data-dpw-ground], viewBox 1400×150). SVG + SMIL; dpw-shell.js las pausa cuando el login no está a la vista.
-   Paleta: índigo #2a2770 / #3E3C90, trazo #8a88e0, acentos #00C389 (verde), #f5a20b (ámbar), #0099e6 (azul).
+   Paleta: índigo #17323a / #14707e, trazo #6fb6c1, acentos #2fb380 (verde), #f5a20b (ámbar), #0099e6 (azul).
    Escena nueva = nueva función aquí y su fila en la tabla del SKILL.md. Siempre se le pregunta al usuario cuál va. */
 (function(){
 'use strict';
 const DPW=window.DPW=window.DPW||{};DPW.ESCENAS=DPW.ESCENAS||{};
-const V='#2a2770',V2='#3E3C90',L='#8a88e0',G='#00C389',A='#f5a20b',B='#0099e6',W='#fff',N='#0b0924';
+const V='#17323a',V2='#14707e',L='#6fb6c1',G='#2fb380',A='#f5a20b',B='#0099e6',W='#fff',N='#0b1a1f';
 const lbl=(x,y,t,o)=>'<text x="'+x+'" y="'+y+'" fill="rgba(255,255,255,'+((o&&o.op)||.5)+')" font-size="'+((o&&o.fs)||10)+'" font-weight="700" letter-spacing="1.2"'+(o&&o.anchor?' text-anchor="'+o.anchor+'"':'')+'>'+t+'</text>';
 const rep=(attr,values,dur,extra)=>'<animate attributeName="'+attr+'" values="'+values+'" dur="'+dur+'" repeatCount="indefinite"'+(extra||'')+'/>';
 const mov=(values,dur,extra)=>'<animateTransform attributeName="transform" type="translate" values="'+values+'" dur="'+dur+'" repeatCount="indefinite"'+(extra||'')+'/>';
@@ -17,7 +17,7 @@ const piso='<rect y="118" width="1400" height="32" fill="'+N+'"/><rect y="117" w
 
 /* camión con contenedor (mira a la derecha, base en y=0) */
 const camion=(col)=>'<rect x="0" y="-58" width="96" height="26" rx="2" fill="'+col+'"/><path d="M14 -58v26M28 -58v26M42 -58v26M56 -58v26M70 -58v26M84 -58v26" stroke="rgba(0,0,0,.25)"/>'+
-  '<path d="M100 -52h22l10 10v12h-32z" fill="'+W+'"/><rect x="104" y="-49" width="14" height="8" fill="#1A1060"/><rect x="-4" y="-32" width="104" height="4" fill="'+V2+'"/>'+
+  '<path d="M100 -52h22l10 10v12h-32z" fill="'+W+'"/><rect x="104" y="-49" width="14" height="8" fill="#0f3b45"/><rect x="-4" y="-32" width="104" height="4" fill="'+V2+'"/>'+
   '<g fill="'+N+'" stroke="'+L+'" stroke-width="2"><circle cx="18" cy="-28" r="7"/><circle cx="36" cy="-28" r="7"/><circle cx="84" cy="-28" r="7"/><circle cx="118" cy="-28" r="7"/></g>';
 /* montacargas (mira a la derecha, base en y=0); la horquilla con su pallet va en un grupo aparte que sube y baja */
 const montacargas=(lift)=>'<path d="M0 -12V-34h18l8-22h14v44z" fill="'+V2+'" stroke="'+L+'" stroke-width="1.5"/><rect x="-6" y="-30" width="8" height="20" fill="'+V+'"/>'+
@@ -40,7 +40,7 @@ function linea(o){
   let rod='';for(let x=142;x<1400;x+=24)rod+='<circle cx="'+x+'" cy="100" r="3.5"/>';
   let s=piso+
     '<g fill="'+V+'"><rect x="20" y="70" width="44" height="48"/><rect x="66" y="88" width="44" height="30" fill="'+V2+'"/><rect x="20" y="52" width="44" height="18" fill="'+A+'" opacity=".7"/></g>'+
-    '<rect x="130" y="96" width="1270" height="8" fill="#252368" stroke="'+L+'" stroke-width="1"/><g fill="'+N+'" stroke="'+L+'" stroke-width="1">'+rod+'</g>'+
+    '<rect x="130" y="96" width="1270" height="8" fill="#1e3a45" stroke="'+L+'" stroke-width="1"/><g fill="'+N+'" stroke="'+L+'" stroke-width="1">'+rod+'</g>'+
     '<path d="M160 104v14M460 104v14M760 104v14M1060 104v14M1360 104v14" stroke="'+L+'" stroke-width="3"/>'+
     '<svg x="130" y="0" width="1270" height="150" overflow="hidden"><g transform="translate(-130 0)"><g>'+cajas+mov('-140 0;0 0','3.6s')+'</g></g></svg>';
   if(o.arco)s+='<path d="M880 118V40M960 118V40M872 40h96" stroke="'+L+'" stroke-width="4" fill="none"/><rect x="900" y="30" width="40" height="8" rx="2" fill="'+G+'">'+rep('fill',G+';'+G+';'+A+';'+G,'3.6s')+'</rect>'+
@@ -73,7 +73,7 @@ DPW.ESCENAS.bodega=function(svg,gr){
     '<rect x="420" y="74" width="160" height="4" rx="2" fill="rgba(255,255,255,.12)"/><rect x="420" y="74" width="0" height="4" rx="2" fill="'+G+'">'+rep('width','0;160','14s')+'</rect>'+
     lbl(380,196,'LÍNEA 1')+
     '<path d="M470 258V200M530 258V200M462 200h76" stroke="'+L+'" stroke-width="3" fill="none"/><rect x="486" y="192" width="28" height="7" rx="2" fill="'+G+'">'+rep('opacity','1;.25;1','2s')+'</rect>'+
-    '<rect x="364" y="258" width="304" height="10" fill="#252368" stroke="'+L+'"/><g fill="'+N+'" stroke="'+L+'">'+rod+'</g><path d="M380 268v64M650 268v64M515 268v64" stroke="'+L+'" stroke-width="3"/>'+cajas+
+    '<rect x="364" y="258" width="304" height="10" fill="#1e3a45" stroke="'+L+'"/><g fill="'+N+'" stroke="'+L+'">'+rod+'</g><path d="M380 268v64M650 268v64M515 268v64" stroke="'+L+'" stroke-width="3"/>'+cajas+
     '<path d="M0 332h1000" stroke="rgba(255,255,255,.22)" stroke-width="2"/><path d="M0 352h1000" stroke="rgba(255,255,255,.12)" stroke-dasharray="22 16"/>'+
     '<g><g transform="translate(0 344)">'+montacargas('<animateTransform attributeName="transform" type="translate" values="0 0;0 0;0 -44;0 -44;0 0;0 0" keyTimes="0;.42;.5;.6;.66;1" dur="14s" repeatCount="indefinite"/>')+'</g>'+
       '<animateTransform attributeName="transform" type="translate" values="150 0;150 0;560 0;560 0;150 0" keyTimes="0;.08;.42;.66;1" dur="14s" repeatCount="indefinite" calcMode="spline" keySplines=".4 0 .2 1;.4 0 .2 1;.4 0 .2 1;.4 0 .2 1"/></g>');
@@ -124,7 +124,7 @@ DPW.ESCENAS.flujo=function(svg,gr){
   ST.forEach((s,i)=>{
     const on=['0;.1;.3','.3;.4;.6','.6;.7;.9','.9;.95;1'][i];
     est+='<g transform="translate('+s.x+' '+(Y-86)+')">'+dib[i]+'</g>'+
-      '<circle cx="'+s.x+'" cy="'+Y+'" r="20" fill="#16143d" stroke="'+L+'" stroke-width="2"/>'+
+      '<circle cx="'+s.x+'" cy="'+Y+'" r="20" fill="#11222a" stroke="'+L+'" stroke-width="2"/>'+
       '<circle cx="'+s.x+'" cy="'+Y+'" r="20" fill="none" stroke="'+G+'" stroke-width="3" opacity="0"><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;'+on.split(';')[0]+';'+on.split(';')[0]+';'+on.split(';')[1]+';'+on.split(';')[2]+';1" dur="'+D+'" repeatCount="indefinite"/></circle>'+
       '<text x="'+s.x+'" y="'+(Y+5)+'" text-anchor="middle" fill="#fff" font-size="14" font-weight="800">'+(i+1)+'</text>'+
       lbl(s.x,Y+46,s.t,{anchor:'middle',fs:14,op:.85})+lbl(s.x,Y+64,s.s.toUpperCase(),{anchor:'middle',fs:10,op:.45});
@@ -158,7 +158,7 @@ DPW.ESCENAS.radar=function(svg,gr){
     '<circle cx="'+ax+'" cy="'+ay+'" r="5" fill="none" stroke="'+A+'" stroke-width="2" opacity="0">'+rep('r','5;5;60;5;60;5;60;5',T,' keyTimes="0;.4;.56;.56;.72;.72;.88;1"')+rep('opacity','0;.9;0;.9;0;.9;0;0',T,' keyTimes="0;.4;.56;.56;.72;.72;.88;1"')+'</circle>'+
     '<g opacity="0">'+rep('opacity','0;0;1;1;0',T,' keyTimes="0;.4;.45;.88;.92"')+
       '<path d="M'+ax+' '+ay+'l18 -26h70" stroke="'+A+'" stroke-width="1.5" fill="none"/>'+
-      '<rect x="'+(ax+20)+'" y="'+(ay-52)+'" width="128" height="22" rx="3" fill="#16143d" stroke="'+A+'"/>'+
+      '<rect x="'+(ax+20)+'" y="'+(ay-52)+'" width="128" height="22" rx="3" fill="#11222a" stroke="'+A+'"/>'+
       '<text x="'+(ax+28)+'" y="'+(ay-37)+'" fill="'+A+'" font-size="11" font-weight="800" letter-spacing="1">ALERTA · LOTE 0418</text></g>';
   art(svg,
     '<defs><linearGradient id="dpwBarrido" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="'+G+'" stop-opacity="0"/><stop offset="1" stop-color="'+G+'" stop-opacity=".22"/></linearGradient></defs>'+
