@@ -15,18 +15,39 @@ RAIZ = Path(__file__).resolve().parent.parent
 DEMO = RAIZ / 'demo-door'
 DIST = DEMO / 'dist'
 
-# Paleta tomada del logo: degradado azul claro → índigo, barra roja y globo azul marino
+# Paleta tomada del logo de Door. La app usa la paleta petróleo propia (sin colores de DP World); aquí se cambia por la de Door.
 COLORES = {
-    '1A1060': '1B3F95', '2A1F8F': '2453B8', '3E3C90': '2F5FC4', '120B45': '14306F', '2D2B6B': '1B3170',
-    '0d0b28': '0A1022', '16143d': '101A33', '1e1c50': '16223F', '252368': '1D2C52', '13113e': '0F1830',
-    '0f0c38': '0C142B', '1c1a4d': '15213D', 'a9a7ff': '7CC4FF', '4a48a8': '3A6FD6', '8a88e0': '6FA8E8',
-    'ECEBFA': 'E8F1FB', '1a1760': '1B3F95', '2a2770': '1F3F8A', '1a1830': '0F1830', '8b8fad': '8A97AD',
-    # acento verde de DP World → azul claro del logo de Door; morado → azul medio; rojo → rojo de la barra del logo
-    '2D1B8E': '1E4FA8', '00C389': '0596DC', '00a372': '0484C4', '00A878': '0377BE', '008f66': '03679F', '00996b': '0377BE',
-    '7C5CBF': '1D6FD1', '8f6fd6': '4C8FE0', 'c4b5fd': 'A9D3FF', '6D4FB8': '1F5FB0', 'E8003D': 'E30613', 'ff6680': 'FF5A66',
+    '0f3b45': '1B3F95',
+    '12606b': '2453B8',
+    '14707e': '2F5FC4',
+    '0a2a31': '14306F',
+    '0f4f5a': '1B3170',
+    '0b1519': '0A1022',
+    '11222a': '101A33',
+    '172d36': '16223F',
+    '1e3a45': '1D2C52',
+    '10232a': '0F1830',
+    '0d1c22': '0C142B',
+    '153038': '15213D',
+    '8fd0da': '7CC4FF',
+    '178494': '3A6FD6',
+    '6fb6c1': '6FA8E8',
+    '17323a': '1F3F8A',
+    '136a76': '1E4FA8',
+    '2fb380': '0596DC',
+    '27996c': '0484C4',
+    '1f8f63': '0377BE',
+    '1a7a55': '03679F',
+    '2f7f8c': '1D6FD1',
+    '4fa3b3': '4C8FE0',
+    'a8d5dc': 'A9D3FF',
+    '2a6f7b': '1F5FB0',
+    'e5484d': 'E30613',
+    'ff7a7e': 'FF5A66',
+    'e8f3f5': 'E8F1FB',
+    'c9e3e8': 'C9D9F5',
 }
-RGB = {'26,16,96': '27,63,149', '62,60,144': '47,95,196', '26, 16, 96': '27, 63, 149', '0,195,137': '5,150,220', '0,168,120': '3,119,190',
-       '143,111,214': '76,143,224', '169,167,255': '124,196,255', '232,0,61': '227,6,19', '13,11,40': '10,16,34', '8,6,30': '6,10,24', '15,12,56': '12,20,43'}
+RGB = {'15,59,69': '27,63,149', '20,112,126': '47,95,196', '47,179,128': '5,150,220', '31,143,99': '3,119,190', '143,208,218': '124,196,255', '229,72,77': '227,6,19', '11,21,25': '10,16,34', '6,13,16': '6,10,24', '8,30,35': '12,20,43'}
 
 
 def recolor(txt):
@@ -52,7 +73,8 @@ CSS_DOOR = """
 :root{--dpw-red:#E30613;--dpw-blue:#0587D3}
 .dpw-logo img{height:40px}
 .dpw-lg-logo img{height:112px;margin-bottom:8px}
-.ki-logo{height:56px}
+.ki-logo,.ki-top img{height:56px}
+#printQRPage img{height:40px}
 .tv-hdr-logo img{background:#fff;border-radius:8px;padding:3px 5px}
 .dpw-hdr{border-bottom:3px solid #E30613}
 .door-cred{margin:10px 0 2px;padding:9px 11px;border-radius:10px;background:rgba(5,135,211,.08);border:1px dashed rgba(5,135,211,.45);font-size:.78rem;color:#334155;line-height:1.45}
@@ -85,13 +107,9 @@ def construir():
     # Kit de la línea gráfica con la paleta de Door
     for f in ('dpw-shell.css', 'dpw-shell.js', 'dpw-escenas.js'):
         (DIST / 'dpw' / f).write_text(recolor((RAIZ / 'dpw' / f).read_text(encoding='utf-8')), encoding='utf-8')
-    # Íconos de la app instalada y logos (por si algún rincón de la app pide los nombres originales)
+    # Íconos de la app instalada
     for f in ('icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'favicon-32.png'):
         shutil.copy(DEMO / 'door' / f, DIST / 'assets' / f)
-    (DIST / 'dpw' / 'assets').mkdir()
-    for d in (DIST / 'assets', DIST / 'dpw' / 'assets'):
-        for f in ('dpworld-logo-fondo-claro.png', 'dpworld-logo-fondo-oscuro.png'):
-            shutil.copy(DEMO / 'door' / 'door-logo-sm.png', d / f)
 
     h = (RAIZ / 'index.html').read_text(encoding='utf-8')
     # Servidor simulado y datos de demostración en lugar de Supabase
@@ -100,21 +118,21 @@ def construir():
     h = re.sub(r"const STATE_KEY=[^\n]*", "const STATE_KEY='ctrl_horas';", h, count=1)
     if "const STATE_KEY='ctrl_horas';" not in h:
         raise SystemExit('No pude fijar STATE_KEY')
-    # Marca
-    h = cambiar(h, '<title>Control de Horas — DP World</title>', '<title>Control de Horas — Door Logistic</title>')
-    h = cambiar(h, 'DP World · Control de Horas', 'Door Logistic · Control de Horas')
-    h = cambiar(h, '<img src="dpw/assets/dpworld-logo-fondo-claro.png" alt="DP World">\n      <div class="dpw-lg-app">',
-                '<img src="door/door-logo.png" alt="Door Logistic">\n      <div class="dpw-lg-app">')
+    # Marca: el monograma CH de la app se cambia por el logo de Door
+    h = cambiar(h, '<title>Control de Horas</title>', '<title>Control de Horas — Door Logistic</title>')
+    h = cambiar(h, '<div class="dpw-lg-kick">Control de Horas</div>', '<div class="dpw-lg-kick">Door Logistic · Control de Horas</div>')
+    h = cambiar(h, '<span class="marca marca-lg" aria-hidden="true">CH</span>', '<img src="door/door-logo.png" alt="Door Logistic">')
     h = cambiar(h, 'DAL · Colón Logistics Park · Panamá', 'Prototipo de demostración')
-    h = cambiar(h, '<div class="dpw-lg-foot">Uso interno exclusivo · DP World Panamá</div>',
+    h = cambiar(h, '<div class="dpw-lg-foot">Uso interno exclusivo</div>',
                 CREDENCIALES + '    <div class="dpw-lg-foot">Demostración para Door Logistic · datos ficticios</div>')
-    h = cambiar(h, 'dpw/assets/dpworld-logo-fondo-claro.png', 'door/door-logo-sm.png')
-    h = cambiar(h, 'assets/dpworld-logo-fondo-claro.png', 'door/door-logo-sm.png')
-    h = h.replace('alt="DP World"', 'alt="Door Logistic"')
-    h = cambiar(h, '<div class="dpw-title">DP WORLD</div>', '<div class="dpw-title">DOOR LOGISTIC</div>')
+    h = cambiar(h, '<div class="dpw-title"><span class="sync-dot" id="syncDot" title="Sincronizado"></span>Control de Horas</div><div class="dpw-sub">DAL Colón Logistics Park</div>',
+                '<div class="dpw-title">DOOR LOGISTIC</div><div class="dpw-sub">Control de Horas <span class="sync-dot" id="syncDot" title="Sincronizado"></span></div>')
+    h = cambiar(h, '<div class="dpw-title">Control de Horas</div><div class="dpw-sub">DAL Colón Logistics Park</div>',
+                '<div class="dpw-title">DOOR LOGISTIC</div><div class="dpw-sub">Control de Horas</div>')
+    h = cambiar(h, '<div class="li-sub" style="color:#475569">Control de Horas</div>', '<div class="li-sub" style="color:#475569">Door Logistic</div>')
+    h = cambiar(h, '<span class="marca" aria-hidden="true">CH</span>', '<img src="door/door-logo-sm.png" alt="Door Logistic">')
     h = cambiar(h, 'DAL · Colón Logistics Park', 'Door Logistic')
-    h = h.replace('Bodega DP World · Tiempo real', 'Door Logistic · Tiempo real')
-    h = h.replace('DP World', 'Door Logistic').replace('DP WORLD', 'DOOR LOGISTIC')
+    h = h.replace('Bodega · Tiempo real', 'Door Logistic · Tiempo real')
     h = re.sub(r'DAL\s*·?\s*Col[oó]n( Logistics Park)?', 'Door Logistic', h)
     h = recolor(h)
     h = cambiar(h, '</head>', CSS_DOOR + '</head>')

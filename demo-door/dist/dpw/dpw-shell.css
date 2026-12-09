@@ -1,4 +1,4 @@
-/* ═══ DP World Panamá · cascarón común de las apps (molde: Last Mile) ═══
+/* ═══ Cascarón común de las apps (molde: Last Mile) ═══
    Login con escena animada propia de cada app, cinta superior blanca, menú desplegable lateral y tema claro/oscuro.
    Todo va con prefijo dpw- para no chocar con el CSS de cada app. Sin íconos ni emojis: solo texto.
    Las fuentes (Barlow y Barlow Condensed) las carga cada app.
@@ -121,3 +121,6 @@ html[data-theme="light"] .dpw-item.active,body.theme-light .dpw-item.active{colo
   .dpw-lg-ground{order:4;position:relative;flex:none;height:110px;margin-top:20px}
   .dpw-lg-install{top:14px;right:14px;padding:6px 11px}
 }
+/* marca propia: monograma de la app (sin logos de terceros) */
+.marca{display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,#2F5FC4,#1B3F95);color:#fff;font:800 14px/1 system-ui,-apple-system,'Segoe UI',sans-serif;letter-spacing:.5px;flex:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.marca-lg{width:52px;height:52px;border-radius:14px;font-size:20px;margin:0 auto 8px}
